@@ -22,14 +22,14 @@ async def verified_payment(payment_id: str) -> dict:
     if not isinstance(payment, dict) or payment.get("id") != payment_id:
         raise HTTPException(502, "Invalid provider response")
     recipient = payment.get("recipient") or {}
-    if recipient.get("account_id") != os.environ["YOOKASSA_SHOP_ID"]:
+    if not isinstance(recipient, dict) or recipient.get("account_id") != os.environ["YOOKASSA_SHOP_ID"]:
         raise HTTPException(403, "Payment shop mismatch")
     return payment
 
 
 def amount_minor(payment: dict) -> int:
     amount = payment.get("amount") or {}
-    if amount.get("currency") != "RUB":
+    if not isinstance(amount, dict) or amount.get("currency") != "RUB":
         raise HTTPException(409, "Payment currency mismatch")
     try:
         value = Decimal(str(amount.get("value"))) * 100

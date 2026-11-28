@@ -268,7 +268,7 @@ def test_migration_0004_matches_models_and_downgrades(crm):
         # VR-452 Person Timeline (0013)
         'crm_person_timeline_events',
         # VR-454 Connection Vault (0014)
-        'crm_connection_vault',
+        'crm_connection_vault', 'crm_payment_checkouts',
     }
     later_columns={
         'crm_campaigns': {'asset_id'},
@@ -697,7 +697,7 @@ def test_portal_payment_providers_mail_analytics_and_filters(crm, monkeypatch):
     assert '/api/crm/robokassa/result' in providers['robokassa']['result_url']
     assert any(i['id'] == 'receipt_payload' and i['done'] for i in providers['robokassa']['fiscalization_checklist'])
     assert providers['robokassa']['live_ready'] is False or providers['robokassa']['mode'] == 'test'
-    assert providers['yookassa']['adapter'] == 'webhook_v1'
+    assert providers['yookassa']['adapter'] == 'hosted_checkout_v1'
     assert providers['stats']['source'] == 'Payment/Order'
     # Without shop credentials webhook is 503; with them accepts JSON.
     monkeypatch.delenv('YOOKASSA_SHOP_ID', raising=False)

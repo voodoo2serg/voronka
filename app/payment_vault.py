@@ -21,6 +21,9 @@ ALLOWED_KEYS = {
     "ROBOKASSA_RECEIPT_TAX",
     "ROBOKASSA_RECEIPT_SNO",
     "YOOKASSA_ENABLED",
+    "YOOKASSA_RECEIPT_MODE",
+    "YOOKASSA_VAT_CODE",
+    "YOOKASSA_RETURN_URL",
     "YOOKASSA_SHOP_ID",
     "YOOKASSA_SECRET_KEY",
     "YOOKASSA_WEBHOOK_SECRET",
@@ -33,6 +36,9 @@ PUBLIC_KEYS = {
     "ROBOKASSA_RECEIPT_TAX",
     "ROBOKASSA_RECEIPT_SNO",
     "YOOKASSA_ENABLED",
+    "YOOKASSA_RECEIPT_MODE",
+    "YOOKASSA_VAT_CODE",
+    "YOOKASSA_RETURN_URL",
 }
 
 SECRET_KEYS = ALLOWED_KEYS - PUBLIC_KEYS
@@ -111,6 +117,26 @@ def apply_updates(updates: dict[str, str | None]) -> dict[str, bool]:
 
     Returns presence map (never secret values).
     """
+    # Validate the WHOLE update before changing either process state or the file.
+    for key, value in updates.items():
+        if key not in ALLOWED_KEYS or not _KEY_RE.match(key):
+            raise ValueError(f"Недопустимый ключ: {key}")
+        if value is None or not str(value).strip():
+            continue
+        text = str(value).strip()
+        if any(c in str(value) for c in ("\n", "\r", "\x00")):
+            raise ValueError("Значение не должно содержать переносов строк")
+        if key in {"ROBOKASSA_TEST", "YOOKASSA_ENABLED"} and text not in {"0", "1"}:
+            raise ValueError(f"{key} должен быть 0 или 1")
+        if key == "YOOKASSA_RECEIPT_MODE" and text not in {"provider", "external", "not_required"}:
+            raise ValueError("Неизвестный способ формирования чеков")
+        if key == "YOOKASSA_VAT_CODE" and text not in {str(i) for i in range(1, 13)}:
+            raise ValueError("Неверный код ставки НДС")
+        if key == "YOOKASSA_RETURN_URL":
+            from urllib.parse import urlsplit
+            parsed = urlsplit(text)
+            if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+                raise ValueError("Адрес возврата должен быть HTTPS-ссылкой")
     current = read_vault_map()
     # Seed from live environ so UI edits don't wipe keys only present in compose env.
     for key in ALLOWED_KEYS:
@@ -121,7 +147,6 @@ def apply_updates(updates: dict[str, str | None]) -> dict[str, bool]:
             raise ValueError(f"Недопустимый ключ: {key}")
         if value is None or str(value).strip() == "":
             current.pop(key, None)
-            os.environ.pop(key, None)
             continue
         # Never allow UI to flip live Robokassa gate.
         if key == "ROBOKASSA_LIVE_READY":
@@ -130,18 +155,26 @@ def apply_updates(updates: dict[str, str | None]) -> dict[str, bool]:
         if key in {"ROBOKASSA_TEST", "YOOKASSA_ENABLED"} and text not in {"0", "1"}:
             raise ValueError(f"{key} должен быть 0 или 1")
         current[key] = text
-        os.environ[key] = text
 
     path = secrets_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = ["# Voronka payment secrets — managed by CRM UI. Do not commit.", ""]
     for key in sorted(current):
         lines.append(f"{key}={current[key]}")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    import secrets
+    temporary = path.with_name(path.name + "." + secrets.token_hex(8) + ".tmp")
     try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("\n".join(lines) + "\n")
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+    for key in ALLOWED_KEYS:
+        if key in current:
+            os.environ[key] = current[key]
+        else:
+            os.environ.pop(key, None)
     return {k: bool(os.getenv(k)) for k in ALLOWED_KEYS}
 
 

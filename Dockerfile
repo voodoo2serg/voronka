@@ -17,7 +17,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 COPY --from=portal-build /crm-out ./app/crm_static
 COPY --from=portal-build /ops-out ./app/ops_static
-RUN useradd --uid 10001 --create-home app && mkdir -p /data/media && chown -R app /srv /data
+RUN useradd --uid 10001 --create-home app && mkdir -p /data/media /run/voronka && chown -R app /srv /data /run/voronka && chmod 700 /run/voronka
 USER app
 # API is published only on the host loopback. Trusting forwarded headers is safe
 # because the public internet cannot open this port directly.

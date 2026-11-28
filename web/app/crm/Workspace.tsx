@@ -1820,7 +1820,14 @@ export default function Workspace() {
                                     })
                                   }
                                 >
-                                  Ссылка оплаты
+                                  Ссылка Robokassa
+                                </button>
+                                <button onClick={() => void act(async () => {
+                                  const r = await api('/orders/' + o.id + '/yookassa', 'POST', {request_key: crypto.randomUUID()});
+                                  setNotice(`Ссылка ЮKassa${r.test ? ' (тестовая)' : ''}: ${r.url}`);
+                                  await navigator.clipboard?.writeText(r.url).catch(() => undefined);
+                                })}>
+                                  Ссылка ЮKassa (скопировать)
                                 </button>
                                 {me.role === 'owner' && (
                                   <>

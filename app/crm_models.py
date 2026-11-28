@@ -170,6 +170,23 @@ class Invoice(Base):
     state: Mapped[str] = mapped_column(String(30), default="pending")
 
 
+class PaymentCheckout(Base):
+    """Durable provider create intent, committed before calling the payment API."""
+    __tablename__ = "crm_payment_checkouts"
+    __table_args__ = (UniqueConstraint("order_id", "request_key"), UniqueConstraint("provider", "external_id"))
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    order_id: Mapped[str] = mapped_column(ForeignKey("crm_orders.id"), index=True)
+    invoice_id: Mapped[str] = mapped_column(ForeignKey("crm_invoices.id"), unique=True)
+    request_key: Mapped[str] = mapped_column(String(100))
+    provider: Mapped[str] = mapped_column(String(30), default="yookassa")
+    shop_id: Mapped[str] = mapped_column(String(100))
+    request_payload: Mapped[dict] = mapped_column(JSON)
+    external_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    confirmation_url: Mapped[str] = mapped_column(Text, default="")
+    state: Mapped[str] = mapped_column(String(30), default="creating")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class AccessGrant(Base):
     __tablename__ = "crm_access_grants"
     __table_args__ = (UniqueConstraint("order_id", "resource", "capability"),)

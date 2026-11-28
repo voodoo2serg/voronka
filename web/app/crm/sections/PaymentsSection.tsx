@@ -37,7 +37,9 @@ export function PaymentsSection({
     enabled: false,
     shop_id: '',
     secret_key: '',
-    webhook_secret: '',
+    receipt_mode: '',
+    vat_code: '',
+    return_url: 'https://solo-pr.ru/account',
   });
   const [alertKind, setAlertKind] = useState<'paid' | 'not_paid' | 'amount_threshold'>('paid');
   const [alertAmount, setAlertAmount] = useState('0');
@@ -62,6 +64,9 @@ export function PaymentsSection({
     setYk((prev) => ({
       ...prev,
       enabled: Boolean(yf.enabled),
+      receipt_mode: String(yf.receipt_mode || ''),
+      vat_code: String(yf.vat_code || ''),
+      return_url: String(yf.return_url || 'https://solo-pr.ru/account'),
     }));
   }
 
@@ -92,7 +97,7 @@ export function PaymentsSection({
         <p className="fine">
           Учётные данные Robokassa и ЮKassa можно ввести здесь или в{' '}
           <a href="#connections">Подключениях</a> — оба пути пишут в один vault и сразу доступны
-          webhook/ResultURL. Песочница до решения владельца (Q11); live-gate из UI не включается.
+          обработчикам оплаты. Для ЮKassa заполните здесь настройки чеков и сначала проверьте подключение.
         </p>
       </section>
       <section className="panel">
@@ -213,10 +218,10 @@ export function PaymentsSection({
           <dl className="status-dl">
             <dt>Webhook</dt>
             <dd className="mono">{String(ykStatus.webhook_url || '')}</dd>
-            <dt>YOOKASSA_ENABLED</dt>
+            <dt>Создание платежей</dt>
             <dd>{ykStatus.enabled ? '1' : '0'}</dd>
             <dt>Готовность</dt>
-            <dd>{ykStatus.ready ? 'shop+secret заданы' : 'нужны shop id и secret'}</dd>
+            <dd>{ykStatus.ready ? 'Настройки заполнены; проверьте подключение' : (ykStatus.blockers || []).join('. ')}</dd>
           </dl>
           {isOwner && (
             <form
@@ -226,17 +231,18 @@ export function PaymentsSection({
                 void onBusy(async () => {
                   const fields: Record<string, string> = {
                     enabled: yk.enabled ? '1' : '0',
+                    receipt_mode: yk.receipt_mode, vat_code: yk.vat_code, return_url: yk.return_url,
                   };
                   if (yk.shop_id.trim()) fields.shop_id = yk.shop_id.trim();
                   if (yk.secret_key.trim()) fields.secret_key = yk.secret_key.trim();
-                  if (yk.webhook_secret.trim()) fields.webhook_secret = yk.webhook_secret.trim();
+
                   await api('/payment-providers/credentials', 'PUT', {
                     provider: 'yookassa',
                     fields,
                     project_id: pid || undefined,
                   });
                   onNotice('ЮKassa: учётные данные сохранены');
-                  setYk((p) => ({ ...p, shop_id: '', secret_key: '', webhook_secret: '' }));
+                  setYk((p) => ({ ...p, shop_id: '', secret_key: '' }));
                   await afterSave();
                 });
               }}
@@ -254,21 +260,32 @@ export function PaymentsSection({
                   onChange={(e) => setYk({ ...yk, secret_key: e.target.value })}
                 />
               </label>
-              <label>
-                Webhook secret
-                <input
-                  type="password"
-                  value={yk.webhook_secret}
-                  onChange={(e) => setYk({ ...yk, webhook_secret: e.target.value })}
-                />
+              <p className="fine">Ключ хранится на сервере и не возвращается в браузер. Пустое поле сохраняет ранее введённый ключ. Подпись webhook вводить не нужно.</p>
+              <label>Формирование чеков
+                <select aria-label="Формирование чеков" value={yk.receipt_mode} onChange={e => setYk({...yk, receipt_mode: e.target.value})}>
+                  <option value="">Выберите способ</option>
+                  <option value="provider">Чеки от ЮKassa / касса, подключённая к ЮKassa</option>
+                  <option value="external">Чеки формируются отдельной системой</option>
+                  <option value="not_required">Чек не требуется для моего режима деятельности</option>
+                </select>
               </label>
+              {yk.receipt_mode === 'provider' && <label>Ставка НДС
+                <select aria-label="Ставка НДС" value={yk.vat_code} onChange={e => setYk({...yk, vat_code: e.target.value})}>
+                  <option value="">Выберите ставку</option>
+                  {[[1, 'Без НДС'], [2, 'НДС 0%'], [3, 'НДС 10%'], [4, 'НДС 20% (историческая)'], [5, 'НДС 10/110'], [6, 'НДС 20/120 (историческая)'], [7, 'НДС 5%'], [8, 'НДС 7%'], [9, 'НДС 5/105'], [10, 'НДС 7/107'], [11, 'НДС 22%'], [12, 'НДС 22/122']].map(([v,t]) => <option key={v} value={v}>{t}</option>)}
+                </select>
+              </label>}
+              <label>Адрес возврата после оплаты
+                <input type="url" value={yk.return_url} onChange={e => setYk({...yk, return_url: e.target.value})}/>
+              </label>
+              <p className="fine">При оплате курса передаётся чек предоплаты за услугу. Закрывающий чек после оказания услуги и возвраты оформляются отдельно.</p>
               <label className="checkbox">
                 <input
                   type="checkbox"
                   checked={yk.enabled}
                   onChange={(e) => setYk({ ...yk, enabled: e.target.checked })}
                 />
-                Intent включения (не live-gate)
+                Разрешить создание платежей (для рабочего магазина — реальные оплаты)
               </label>
               <button className="primary" disabled={busy}>
                 Сохранить ЮKassa
@@ -279,12 +296,12 @@ export function PaymentsSection({
                 onClick={() =>
                   void onBusy(async () => {
                     const r = await api('/payment-providers/yookassa/test-ping', 'POST');
-                    onNotice(r.ok ? 'Ping OK — shop+secret на месте' : 'Ping: не хватает shop/secret');
+                    onNotice(r.ok ? `ЮKassa: ключ принят; ${r.test ? 'тестовый' : 'рабочий'} магазин; ${r.payments_enabled ? 'приём разрешён' : 'приём пока запрещён'}. Платёж не создавался.` : 'Подключение не подтверждено');
                     await afterSave();
                   })
                 }
               >
-                Test ping
+                Проверить подключение
               </button>
             </form>
           )}

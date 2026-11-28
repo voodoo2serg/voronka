@@ -42,7 +42,7 @@ META_FIELDS: dict[str, frozenset[str]] = {
     "max_bot": frozenset({"bot_username"}),
     "email_smtp": frozenset({"from_address", "smtp_host", "smtp_user", "smtp_port"}),
     "robokassa": frozenset({"shop_id", "login", "test_mode", "hash", "receipt_tax", "receipt_sno"}),
-    "yookassa": frozenset({"shop_id", "enabled"}),
+    "yookassa": frozenset({"shop_id", "enabled", "receipt_mode", "vat_code", "return_url"}),
 }
 
 TYPE_LABELS_RU = {
@@ -320,6 +320,12 @@ def dual_write_payment(
             elif src in secrets:
                 updates[env_key] = secrets[src]
     elif row.type == "yookassa":
+        for field in ("receipt_mode", "vat_code", "return_url"):
+            env_key = "YOOKASSA_" + field.upper()
+            if field in (clear_meta or []):
+                updates[env_key] = None
+            elif field in meta:
+                updates[env_key] = str(meta[field])
         if "shop_id" in (clear_meta or []):
             updates["YOOKASSA_SHOP_ID"] = None
         elif meta.get("shop_id"):
