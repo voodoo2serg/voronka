@@ -14,7 +14,10 @@ pytestmark = pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Browser
 def test_yookassa_settings_save_and_real_check_ui(crm, monkeypatch, tmp_path, width):
     from playwright.sync_api import sync_playwright, expect
     from app import payment_vault
+    from app import secret_box
     monkeypatch.setenv('CRM_PAYMENT_SECRETS_PATH', str(tmp_path / 'payments.env'))
+    monkeypatch.setenv('CRM_SECRETS_FERNET_KEY', secret_box.derive_dev_key_from_seed('yookassa-browser-test-only'))
+    secret_box.reset_fernet_cache()
     for name in payment_vault.ALLOWED_KEYS:
         monkeypatch.delenv(name, raising=False)
     checks = []

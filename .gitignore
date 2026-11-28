@@ -1,4 +1,6 @@
 .env
+.voronka-fernet.key
+.voronka-payment-secrets.env
 .env.*
 !.env.example
 __pycache__/
