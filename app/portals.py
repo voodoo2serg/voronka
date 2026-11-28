@@ -248,23 +248,25 @@ def yookassa_skeleton() -> dict:
     secret = bool(os.getenv("YOOKASSA_SECRET_KEY"))
     webhook = bool(os.getenv("YOOKASSA_WEBHOOK_SECRET"))
     enabled = os.getenv("YOOKASSA_ENABLED", "0") == "1"
-    # Sandbox OK when shop+secret present; live money still requires explicit owner flip later.
-    ready = bool(shop and secret)
+    from app.yookassa import fiscal_settings, return_url
+    from fastapi import HTTPException
+    blockers = []
+    if not shop or not secret:
+        blockers.append("Введите Shop ID и секретный ключ")
+    if not enabled:
+        blockers.append("Создание платежей выключено")
+    try:
+        fiscal_settings()
+        return_url()
+    except HTTPException as exc:
+        blockers.append(str(exc.detail))
     return {
-        "provider": "yookassa",
-        "adapter": "webhook_v1",
-        "enabled": enabled,
-        "ready": ready,
-        "mode": "sandbox" if not enabled else "intent_live",
-        "env_names": {
-            "YOOKASSA_ENABLED": "1 = intent включения (live всё равно gated владельцем)",
-            "YOOKASSA_SHOP_ID": "идентификатор магазина",
-            "YOOKASSA_SECRET_KEY": "секретный ключ",
-            "YOOKASSA_WEBHOOK_SECRET": "подпись webhook (опционально)",
-        },
+        "provider": "yookassa", "adapter": "hosted_checkout_v1", "enabled": enabled,
+        "ready": not blockers, "credentials_set": shop and secret,
+        "mode": "provider_check_required", "blockers": blockers,
         "env_present": {"YOOKASSA_SHOP_ID": shop, "YOOKASSA_SECRET_KEY": secret, "YOOKASSA_WEBHOOK_SECRET": webhook},
         "webhook_url": f"{crm_public_base()}/api/crm/yookassa/webhook",
-        "note": "ЮKassa webhook принимает уведомления; боевые деньги — только после решения владельца (Q11 sandbox).",
+        "note": "Режим магазина и ключ проверяются кнопкой «Проверить подключение». Тестовые платежи не выдают рабочие доступы.",
         "secrets_exposed": False,
     }
 

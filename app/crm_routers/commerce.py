@@ -478,6 +478,20 @@ def checkout(oid: str, amount_minor: int | None = None, admin=Depends(crm_actor)
         }
 
 
+class YooKassaCheckoutBody(Body):
+    request_key: str = Field(min_length=8, max_length=100)
+
+
+@router.post("/orders/{oid}/yookassa")
+async def yookassa_checkout(oid: str, body: YooKassaCheckoutBody, admin=Depends(crm_actor)):
+    with Session() as db:
+        order = must(db.get(Order, oid))
+        project_access(db, admin, order.project_id)
+        get_profile(db, admin, order.profile_id)
+    from app.yookassa import checkout as create_checkout
+    return await create_checkout(Session, oid, body.request_key)
+
+
 @router.api_route("/robokassa/result", methods=["GET", "POST"])
 async def robokassa_result(request: Request):
     from app import payment_vault

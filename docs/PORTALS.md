@@ -34,7 +34,8 @@
 | GET | `/api/crm/projects/{pid}/analytics?from=&to=` | Период: money / contacts / learning / comms |
 | GET | `/api/crm/projects/{pid}/contacts?source=` | `telegram\|max\|site\|import\|purchase` |
 | GET | `/api/crm/staff/cms-matrix` | Чеклист синхронизации с CMS SPO-23 |
-| POST | `/api/crm/yookassa/webhook` | **501** stub |
+| POST | `/api/crm/yookassa/webhook` | Verified provider notifications; [setup and limitations](YOOKASSA_SETUP.md) |
+| POST | `/api/crm/orders/{oid}/yookassa` | Staff hosted checkout; durable idempotent payment intent |
 
 ## Эндпоинты Ops portal (этап 3)
 

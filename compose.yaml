@@ -38,22 +38,26 @@ services:
     <<: *logging
     build: .
     env_file: .env
+    environment:
+      CRM_PAYMENT_SECRETS_PATH: ${CRM_PAYMENT_SECRETS_PATH:-/run/voronka/payment-secrets.env}
     # Loopback only. On a dedicated server, HTTPS is `docker compose --profile edge up`.
     # On a host that already uses 80/443, nginx proxies to this port.
     ports: ["127.0.0.1:${API_PORT:-18080}:8000"]
     depends_on:
       migrate: {condition: service_completed_successfully}
-    volumes: [media:/data/media]
+    volumes: [media:/data/media, payment-secrets:/run/voronka]
     mem_limit: 768m
     restart: unless-stopped
   worker: &worker
     <<: *logging
     build: .
     env_file: .env
+    environment:
+      CRM_PAYMENT_SECRETS_PATH: ${CRM_PAYMENT_SECRETS_PATH:-/run/voronka/payment-secrets.env}
     command: python -m app.worker
     depends_on:
       migrate: {condition: service_completed_successfully}
-    volumes: [media:/data/media]
+    volumes: [media:/data/media, payment-secrets:/run/voronka]
     mem_limit: 512m
     restart: unless-stopped
   delivery-site:
@@ -80,3 +84,4 @@ volumes:
   redisdata:
   caddydata:
   media:
+  payment-secrets:

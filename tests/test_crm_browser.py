@@ -10,6 +10,63 @@ from test_operational import system
 pytestmark = pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Browser job only')
 
 
+@pytest.mark.parametrize('width', [1440, 390])
+def test_yookassa_settings_save_and_real_check_ui(crm, monkeypatch, tmp_path, width):
+    from playwright.sync_api import sync_playwright, expect
+    from app import payment_vault
+    monkeypatch.setenv('CRM_PAYMENT_SECRETS_PATH', str(tmp_path / 'payments.env'))
+    for name in payment_vault.ALLOWED_KEYS:
+        monkeypatch.delenv(name, raising=False)
+    checks = []
+    async def settings():
+        assert os.getenv('YOOKASSA_SHOP_ID') == '12345'
+        assert os.getenv('YOOKASSA_SECRET_KEY') == 'browser-test-key'
+        checks.append(True)
+        return {'test': True, 'payments_enabled': True}
+    monkeypatch.setattr('app.yookassa.shop_settings', settings)
+    root = Path('web/out').resolve()
+    crm.client.headers.pop('Authorization', None)
+    def serve(route):
+        req = route.request
+        path = urlparse(req.url).path
+        if path.startswith('/api/'):
+            headers = {k:v for k,v in req.headers.items() if k.lower() in {'authorization','content-type'}}
+            response = crm.client.request(req.method, req.url.split('crm.test',1)[1], headers=headers, content=req.post_data_buffer)
+            route.fulfill(status=response.status_code, body=response.content, content_type='application/json')
+        else:
+            file = root / path.removeprefix('/crm/').lstrip('/')
+            if file.is_dir():
+                file = file / 'index.html'
+            route.fulfill(status=200 if file.is_file() else 404, body=file.read_bytes() if file.is_file() else b'',
+                          content_type=mimetypes.guess_type(str(file))[0] or 'application/octet-stream')
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_EXECUTABLE_PATH') or None)
+        page = browser.new_page(viewport={'width':width, 'height':1000})
+        errors = []
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.route('http://crm.test/**', serve)
+        page.goto('http://crm.test/crm/?breakglass=1')
+        page.get_by_label('Логин', exact=True).fill('owner')
+        page.get_by_label('Пароль', exact=True).fill('owner-password-123')
+        page.get_by_role('button', name='Аварийный вход', exact=True).click()
+        page.locator('button.project-card').filter(has_text='Соло-PR').click()
+        page.goto('http://crm.test/crm/?breakglass=1#payments')
+        panel = page.locator('section.panel').filter(has=page.get_by_role('heading', name='ЮKassa', exact=True))
+        panel.get_by_label('Shop ID', exact=True).fill('12345')
+        panel.get_by_label('Secret key', exact=True).fill('browser-test-key')
+        panel.get_by_label('Формирование чеков', exact=True).select_option('provider')
+        panel.get_by_label('Ставка НДС', exact=True).select_option('1')
+        panel.get_by_role('button', name='Сохранить ЮKassa', exact=True).click()
+        expect(panel.get_by_label('Secret key', exact=True)).to_have_value('')
+        assert os.getenv('YOOKASSA_SECRET_KEY') == 'browser-test-key'
+        panel.get_by_role('button', name='Проверить подключение', exact=True).click()
+        expect(page.get_by_role('status')).to_contain_text('ключ принят; тестовый магазин')
+        assert checks and not errors
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.screenshot(path=str(Path(os.getenv('CRM_SCREENSHOT_DIR','/tmp')) / f'yookassa-{width}.png'), full_page=True)
+        browser.close()
+
+
 @pytest.mark.parametrize('width',[1440,390])
 def test_browser_login_create_contact_deal_and_import(crm,width):
     from playwright.sync_api import sync_playwright, expect

@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from test_crm import contact, order, product
 from app import payment_vault
-from app.crm_models import Invoice, Payment, EntitlementJob
+from app.crm_models import Invoice, Payment, EntitlementJob, PaymentCheckout
 from app.yookassa_verification import amount_minor, verified_payment
 
 pytest_plugins = ("test_operational", "test_crm")
@@ -13,7 +13,7 @@ pytest_plugins = ("test_operational", "test_crm")
 
 @pytest.mark.parametrize("state,enabled,test_mode,expected", [
     ("waiting_for_capture", "1", False, False),
-    ("succeeded", "0", False, False),
+    ("succeeded", "0", False, True),
     ("succeeded", "1", True, False),
     ("succeeded", "1", False, True),
 ])
@@ -25,6 +25,9 @@ def test_only_verified_live_success_changes_money(crm, monkeypatch, tmp_path, st
     with crm.db.begin() as db:
         db.add(Invoice(id="verified-invoice", order_id=purchase["id"], number="verified-1",
                        amount_minor=20000, test=test_mode, state="pending"))
+        db.flush()
+        db.add(PaymentCheckout(id="checkout", order_id=purchase["id"], invoice_id="verified-invoice",
+                              request_key="verified-request", shop_id="shop", request_payload={}, external_id="verified-payment"))
     async def verify(payment_id):
         return {"id": payment_id, "status": state, "paid": state == "succeeded", "test": test_mode,
                 "amount": {"value": "200.00", "currency": "RUB"},

@@ -323,14 +323,13 @@ def staff_cms_matrix(admin=Depends(crm_actor)):
 
 @router.post("/yookassa/webhook")
 async def yookassa_webhook(request: Request):
-    """ЮKassa notification webhook (sandbox-friendly). Live money still owner-gated."""
+    """Verify provider state, bind the checkout and settle only actual live payments."""
     import hashlib
-    import hmac
     import json
     import os
 
-    from app.crm_models import Invoice, Order, Payment, ProviderEvent
-    from app.crm_service import uid
+    from app.crm_models import Invoice, Order, Payment, ProviderEvent, PaymentCheckout
+    from app.crm_service import uid, balance
     from app.db import now as db_now
     from app.entitlement import queue_for_payment
     from app import ledger
@@ -340,6 +339,8 @@ async def yookassa_webhook(request: Request):
     payment_vault.ensure_runtime(force=True)
 
     raw = await request.body()
+    if len(raw) > 65536:
+        raise HTTPException(413, "Notification too large")
     try:
         payload = json.loads(raw.decode("utf-8") or "{}")
     except json.JSONDecodeError as exc:
@@ -349,18 +350,13 @@ async def yookassa_webhook(request: Request):
     if not shop_ok:
         raise HTTPException(503, "ЮKassa не настроена")
 
-    # Optional shared secret header (when configured in кабинет ЮKassa / proxy).
-    expected = (os.getenv("YOOKASSA_WEBHOOK_SECRET") or "").strip()
-    if expected:
-        supplied = request.headers.get("x-yookassa-signature") or request.headers.get("authorization") or ""
-        if not hmac.compare_digest(supplied.strip(), expected):
-            raise HTTPException(403, "Неверная подпись webhook")
-
     from app.yookassa_verification import verified_payment, amount_minor as verified_amount_minor
 
     if not isinstance(payload, dict):
         raise HTTPException(400, "Invalid notification")
-    event_type = str(payload.get("event") or payload.get("type") or "")
+    event_type = str(payload.get("event") or "")
+    if event_type not in {"payment.succeeded", "payment.canceled", "payment.waiting_for_capture"}:
+        return {"ok": True, "ignored": "unsupported_event"}
     obj = payload.get("object") if isinstance(payload.get("object"), dict) else {}
     external_id = str(obj.get("id") or payload.get("id") or "")
     obj = await verified_payment(external_id)
@@ -372,8 +368,15 @@ async def yookassa_webhook(request: Request):
     amount_minor = verified_amount_minor(obj)
     event_key = f"yookassa:{external_id}:{event_type}:{status}"
     paid = status == "succeeded" and obj.get("paid") is True
+    if status == "succeeded" and not paid:
+        raise HTTPException(409, "Succeeded payment is not marked paid")
 
     with Session.begin() as db:
+        # All paths lock order -> invoice -> checkout, including concurrent retries.
+        binding = db.scalar(select(PaymentCheckout).where(PaymentCheckout.invoice_id == invoice_id))
+        if not binding:
+            raise HTTPException(409, "Payment is not bound to a YooKassa checkout")
+        order_row = db.scalar(select(Order).where(Order.id == binding.order_id).with_for_update())
         prior = db.scalar(
             select(ProviderEvent).where(ProviderEvent.provider == "yookassa", ProviderEvent.event_key == event_key)
         )
@@ -381,12 +384,21 @@ async def yookassa_webhook(request: Request):
             return {"ok": True, "duplicate": True}
         order_id = None
         invoice = db.scalar(select(Invoice).where(Invoice.id == invoice_id).with_for_update()) if invoice_id else None
+        attempt = db.scalar(select(PaymentCheckout).where(PaymentCheckout.invoice_id == invoice_id).with_for_update())
+        if (not attempt or attempt.provider != "yookassa" or attempt.shop_id != os.environ["YOOKASSA_SHOP_ID"]
+                or (attempt.external_id and attempt.external_id != external_id)):
+            raise HTTPException(409, "Payment is not bound to a YooKassa checkout")
         if not invoice or invoice.amount_minor != amount_minor:
             raise HTTPException(409, "Invoice or amount mismatch")
         if obj.get("test") is not invoice.test:
             raise HTTPException(409, "Payment mode mismatch")
-        if invoice:
-            order_id = invoice.order_id
+        if paid and (not order_row or order_row.state != "open"):
+            raise HTTPException(409, "Order is not open; reconcile payment manually")
+        if paid and not invoice.test and invoice.state != "paid" and balance(db, order_row)["balance_minor"] < amount_minor:
+            raise HTTPException(409, "Payment exceeds outstanding balance; reconcile manually")
+        attempt.external_id = external_id
+        attempt.state = status
+        order_id = invoice.order_id
         row = ProviderEvent(
             id=uid(),
             provider="yookassa",
@@ -406,7 +418,7 @@ async def yookassa_webhook(request: Request):
         )
         db.add(row)
         db.flush()
-        if os.getenv("YOOKASSA_ENABLED", "0") != "1" or invoice.test:
+        if invoice.test:
             row.state = "processed"
             row.processed_at = db_now()
             return {"ok": True, "sandbox": True}
@@ -415,8 +427,8 @@ async def yookassa_webhook(request: Request):
         if order_row:
             project_id = order_row.project_id
         if paid and invoice and invoice.state != "paid" and amount_minor > 0:
-            # Payment row only when YOOKASSA_ENABLED=1; sandbox still audits ProviderEvent.
-            live_intent = os.getenv("YOOKASSA_ENABLED", "0") == "1"
+            # Disabling NEW checkouts must not discard money already accepted by the provider.
+            live_intent = not invoice.test
             if live_intent:
                 payment = Payment(
                     id=uid(),
@@ -430,6 +442,16 @@ async def yookassa_webhook(request: Request):
                 db.flush()
                 if order_row:
                     ledger.allocate_payment(db, payment, order_row)
+                    # A course right is created only AFTER verified live payment, never at checkout.
+                    from app.crm_models import AccessGrant
+                    snapshot = order_row.snapshot or {}
+                    course_id = (snapshot.get("config") or {}).get("course_id")
+                    if (snapshot.get("source") == "solo_pr_checkout" and isinstance(course_id, str)
+                            and course_id.strip() and balance(db, order_row)["fully_paid"]):
+                        if not db.scalar(select(AccessGrant).where(AccessGrant.order_id == order_row.id,
+                                AccessGrant.resource == course_id, AccessGrant.capability == "course.view")):
+                            db.add(AccessGrant(id=uid(), order_id=order_row.id, resource=course_id,
+                                               capability="course.view", min_paid_percent=100))
                 queue_for_payment(db, payment)
             invoice.state = "paid"
             staff_alerts.fire_payment_alerts(

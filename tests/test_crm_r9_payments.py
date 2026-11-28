@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from app import payment_vault
 from app import secret_box
-from app.crm_models import Invoice, ProviderEvent, StaffAlertEvent, StaffAlertRule
+from app.crm_models import Invoice, ProviderEvent, StaffAlertEvent, StaffAlertRule, PaymentCheckout
 from test_crm import contact, order, product
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -150,7 +150,12 @@ def test_payments_credentials_upsert_vault_and_ping(crm):
     assert any(i["type"] == "robokassa" and i["id"] == body["vault_id"] for i in listed["items"])
 
 
-def test_connection_vault_dual_write_makes_yookassa_ready(crm):
+def test_connection_vault_dual_write_makes_yookassa_ready(crm, monkeypatch):
+    async def settings():
+        assert os.getenv("YOOKASSA_SHOP_ID") == "yk-shop-9"
+        assert os.getenv("YOOKASSA_SECRET_KEY") == "yk-secret-R9xxxx"
+        return {"test": True, "payments_enabled": True}
+    monkeypatch.setattr("app.yookassa.shop_settings", settings)
     created = crm.client.post(
         "/api/crm/projects/p/connection-vault",
         json={
@@ -263,6 +268,9 @@ def test_yookassa_webhook_paid_and_canceled(crm, monkeypatch):
         )
         db.add(inv)
         inv_id = inv.id
+        db.flush()
+        db.add(PaymentCheckout(id="r9-checkout-1", order_id=o["id"], invoice_id=inv_id,
+            request_key="r9-request-1", shop_id="shop-yk", request_payload={}, external_id="yk-pay-1"))
     verified = {"id": "yk-pay-1", "status": "succeeded", "paid": True, "test": False,
                 "amount": {"value": "200.00", "currency": "RUB"},
                 "metadata": {"invoice_id": inv_id}}
@@ -298,6 +306,9 @@ def test_yookassa_webhook_paid_and_canceled(crm, monkeypatch):
         )
         db.add(inv2)
         inv2_id = inv2.id
+        db.flush()
+        db.add(PaymentCheckout(id="r9-checkout-2", order_id=o["id"], invoice_id=inv2_id,
+            request_key="r9-request-2", shop_id="shop-yk", request_payload={}, external_id="yk-pay-2"))
     verified.update(id="yk-pay-2", status="canceled", paid=False,
                     amount={"value": "50.00", "currency": "RUB"}, metadata={"invoice_id": inv2_id})
     canceled = crm.client.post(

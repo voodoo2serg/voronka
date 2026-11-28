@@ -126,6 +126,7 @@ class LmsPersonBody(Body):
 
 
 class QuoteBody(Body):
+    checkout: bool = False
     project_id: str
     email: str = Field(min_length=3, max_length=250)
     name: str = Field(default="", max_length=200)
@@ -920,37 +921,50 @@ async def public_quote(request: Request, body: QuoteBody):
             raise HTTPException(422, "Продукт не продаётся")
         prior = db.scalar(select(Order).where(Order.project_id == body.project_id, Order.request_key == body.request_key))
         if prior:
-            return {**encode(prior), **balance(db, prior), "duplicate": True}
-        profile = db.scalar(select(Profile).where(Profile.project_id == body.project_id, Profile.email == email))
-        if profile is None:
-            profile = create_profile(
-                db,
-                body.project_id,
-                {"name": body.name or email, "email": email, "source": "solo_pr_checkout"},
+            profile = db.get(Profile, prior.profile_id)
+            if prior.product_id != body.product_id or not profile or profile.email != email:
+                raise HTTPException(409, "Ключ уже использован для другого покупателя или продукта")
+            row = prior
+        else:
+            profile = db.scalar(select(Profile).where(Profile.project_id == body.project_id, Profile.email == email))
+            if profile is None:
+                profile = create_profile(
+                    db,
+                    body.project_id,
+                    {"name": body.name or email, "email": email, "source": "solo_pr_checkout"},
+                )
+            row = Order(
+                id=uid(),
+                project_id=body.project_id,
+                profile_id=profile.id,
+                product_id=product.id,
+                request_key=body.request_key,
+                total_minor=product.price_minor,
+                snapshot={
+                    "name": product.name,
+                    "kind": product.kind,
+                    "price_minor": product.price_minor,
+                    "catalog_price_minor": product.price_minor,
+                    "currency": product.currency,
+                    "discount_minor": 0,
+                    "promo": "",
+                    "config": product.config,
+                    "source": "solo_pr_checkout",
+                },
+                installments=[],
             )
-        row = Order(
-            id=uid(),
-            project_id=body.project_id,
-            profile_id=profile.id,
-            product_id=product.id,
-            request_key=body.request_key,
-            total_minor=product.price_minor,
-            snapshot={
-                "name": product.name,
-                "kind": product.kind,
-                "price_minor": product.price_minor,
-                "catalog_price_minor": product.price_minor,
-                "currency": product.currency,
-                "discount_minor": 0,
-                "promo": "",
-                "config": product.config,
-                "source": "solo_pr_checkout",
-            },
-            installments=[],
-        )
-        db.add(row)
-        db.flush()
-        return {**encode(row), **balance(db, row), "duplicate": False, "robokassa_ready": robokassa_ready()}
+            db.add(row)
+            db.flush()
+        from app import person_graph, ledger
+        if not row.person_id:
+            row.person_id = person_graph.ensure_person_for_profile(db, profile).id
+        ledger.ensure_order_ledger(db, row)
+        result = {**encode(row), **balance(db, row), "duplicate": bool(prior), "robokassa_ready": robokassa_ready()}
+        order_id = row.id
+    if body.checkout:
+        from app.yookassa import checkout
+        result["checkout"] = await checkout(Session, order_id, body.request_key)
+    return result
 
 
 @router.get("/projects/{pid}/integration-outbox")

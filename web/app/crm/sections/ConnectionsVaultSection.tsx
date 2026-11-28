@@ -57,7 +57,6 @@ function secretFieldsFor(type: string): { key: string; label: string }[] {
     case 'yookassa':
       return [
         { key: 'secret_key', label: 'Secret key' },
-        { key: 'webhook_secret', label: 'Webhook secret' },
       ];
     default:
       return [];
@@ -85,7 +84,7 @@ function metaFieldsFor(type: string): { key: string; label: string }[] {
     case 'yookassa':
       return [
         { key: 'shop_id', label: 'Shop id' },
-        { key: 'enabled', label: 'Intent включения (1/0)' },
+        { key: 'enabled', label: 'Создание платежей (1/0)' },
       ];
     default:
       return [];

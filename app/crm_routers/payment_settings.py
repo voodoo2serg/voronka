@@ -59,6 +59,9 @@ YOOKASSA_FIELD_MAP = {
     "shop_id": "YOOKASSA_SHOP_ID",
     "secret_key": "YOOKASSA_SECRET_KEY",
     "webhook_secret": "YOOKASSA_WEBHOOK_SECRET",
+    "receipt_mode": "YOOKASSA_RECEIPT_MODE",
+    "vat_code": "YOOKASSA_VAT_CODE",
+    "return_url": "YOOKASSA_RETURN_URL",
 }
 
 
@@ -106,6 +109,8 @@ def _fields_to_vault_parts(
             _take_secret(key)
         _take_meta("shop_id")
         _take_meta("enabled", as_bool=True)
+        for key in ("receipt_mode", "vat_code", "return_url"):
+            _take_meta(key)
     return secrets, meta, clear_secrets, clear_meta
 
 
@@ -137,13 +142,17 @@ def credentials_status(admin=Depends(crm_actor)):
                 "shop_id": present.get("YOOKASSA_SHOP_ID"),
                 "secret_key": present.get("YOOKASSA_SECRET_KEY"),
                 "webhook_secret": present.get("YOOKASSA_WEBHOOK_SECRET"),
+                "receipt_mode": __import__("os").getenv("YOOKASSA_RECEIPT_MODE", ""),
+                "vat_code": __import__("os").getenv("YOOKASSA_VAT_CODE", ""),
+                "return_url": __import__("os").getenv("YOOKASSA_RETURN_URL", "https://solo-pr.ru/account"),
             },
             "status": portals.yookassa_skeleton(),
             "secrets_exposed": False,
         },
         "live_money_note": (
-            "Песочница OK (Q11). ROBOKASSA_LIVE_READY и боевой ЮKassa не включаются из UI — "
-            "только решение владельца после секретов и чек-листа."
+            "ЮKassa: сначала сохраните ключ и проверьте подключение без создания платежа. "
+            "Включение создания платежей в рабочем магазине разрешает реальные оплаты. "
+            "Для Robokassa продолжает действовать отдельный серверный допуск."
         ),
     }
 
@@ -214,7 +223,7 @@ def save_credentials(body: ProviderCredentials, admin=Depends(crm_actor)):
 
 
 @router.post("/payment-providers/{provider}/test-ping")
-def test_ping(provider: str, admin=Depends(crm_actor)):
+async def test_ping(provider: str, admin=Depends(crm_actor)):
     staff_owner(admin)
     payment_vault.ensure_runtime(force=True)
     if provider == "robokassa":
@@ -229,15 +238,18 @@ def test_ping(provider: str, admin=Depends(crm_actor)):
             "note": "Ping = наличие credentials for current mode; live gate unchanged (sandbox until Q11 flip).",
         }
     if provider == "yookassa":
+        from app.yookassa import shop_settings
+        settings = await shop_settings()
         st = portals.yookassa_skeleton()
-        present = st.get("env_present") or {}
-        ok = bool(present.get("YOOKASSA_SHOP_ID") and present.get("YOOKASSA_SECRET_KEY"))
         return {
-            "ok": ok,
+            "ok": True,
             "provider": "yookassa",
+            "test": settings["test"],
+            "payments_enabled": settings["payments_enabled"],
+            "ready": st["ready"] and settings["payments_enabled"],
             "adapter": st.get("adapter"),
             "webhook_url": st.get("webhook_url"),
-            "note": "Sandbox OK without live money; webhook accepts when shop+secret present.",
+            "note": "Shop ID и ключ проверены запросом к ЮKassa. Платёж не создавался.",
         }
     raise HTTPException(404, "Неизвестный провайдер")
 
