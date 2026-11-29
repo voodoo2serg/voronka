@@ -225,3 +225,17 @@ def test_parallel_projection_has_one_ticket_and_unique_sequences(enabled):
     with enabled.db() as db:
         messages=list(db.scalars(select(TicketMessage).where(TicketMessage.ticket_id==ids[0]).order_by(TicketMessage.sequence)))
         assert len(messages)==4 and [m.sequence for m in messages]==[1,2,3,4]
+
+def test_parallel_forced_thread_refreshes_cached_sequence(enabled):
+    if enabled.db.kw['bind'].dialect.name!='postgresql':pytest.skip('Requires PostgreSQL row locks')
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    p=conversation(enabled);tid=rows(query(enabled))[0]['id'];barrier=Barrier(4)
+    def add(index):
+        with enabled.db.begin() as db:
+            cached=db.get(WorkTicket,tid);barrier.wait(timeout=15)
+            svc.append(db,person_id=p['person_id'],project_id='p',category='communication',topic=cached.topic,subject=cached.subject,source_key='forced:'+str(index),source_type='test',source_id=str(index),direction='outbound',channel='telegram',body='Ответ '+str(index),ticket=cached)
+    with ThreadPoolExecutor(max_workers=4) as pool:list(pool.map(add,range(4)))
+    with enabled.db() as db:
+        messages=list(db.scalars(select(TicketMessage).where(TicketMessage.ticket_id==tid).order_by(TicketMessage.sequence)))
+        assert [m.sequence for m in messages]==[1,2,3,4,5]

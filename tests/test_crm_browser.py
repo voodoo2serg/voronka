@@ -6,6 +6,12 @@ from urllib.parse import urlparse
 import pytest
 from test_crm import crm
 from test_operational import system
+from test_inbox_board import enabled
+# Existing CI selects this module explicitly; keep the new board scenarios in that job.
+from test_inbox_browser import (
+    test_activity_filters_clients_thread_and_settings,
+    test_payment_connection_checks_new_input_and_persists_result,
+)
 
 pytestmark = pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Browser job only')
 

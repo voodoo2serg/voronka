@@ -31,7 +31,9 @@ def append(db,*,person_id,project_id,category,topic,subject,source_key,source_ty
         if delivery!=prior.delivery:prior.delivery=delivery
         return db.get(WorkTicket,prior.ticket_id)
     tid=str(uuid5(NAMESPACE_URL,'solo-inbox:'+json.dumps([person_id,project_id,category,topic],ensure_ascii=False)))
-    t=ticket or db.scalar(select(WorkTicket).where(WorkTicket.id==tid).with_for_update())
+    # A caller may have loaded the ticket before waiting for the Person lock.
+    # Refresh it under the lock, including forced threads used by automated replies.
+    t=db.scalar(select(WorkTicket).where(WorkTicket.id==ticket.id if ticket else WorkTicket.id==tid).with_for_update().execution_options(populate_existing=True))
     fresh=t is None
     if fresh:
         profile=db.scalar(select(Profile).where(Profile.person_id==person_id,Profile.project_id==project_id)) if project_id else None
@@ -133,6 +135,7 @@ def get_ticket(db,admin,tid,lock=False):
     row=db.scalar(q)
     if not row:raise HTTPException(404,'Обращение недоступно')
     if lock:
+        if row.contact_id:db.scalar(select(Contact).where(Contact.id==row.contact_id).with_for_update())
         db.scalar(select(Person).where(Person.id==row.person_id).with_for_update())
         row=db.scalar(q.with_for_update().execution_options(populate_existing=True))
         if not row:raise HTTPException(404,'Обращение недоступно')
