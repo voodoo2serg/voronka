@@ -172,3 +172,23 @@ def test_payment_directory_preserves_current_shop(configured,monkeypatch,width):
         expect(directory.locator('.yk-card')).to_have_count(2)
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         browser.close()
+
+@pytest.mark.parametrize('width',[1440,390])
+def test_course_help_hydrates_and_prints(crm,width):
+    from playwright.sync_api import sync_playwright,expect
+    from test_inbox_browser import serve_app
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_EXECUTABLE_PATH') or None)
+        page=browser.new_page(viewport={'width':width,'height':1000})
+        errors=[]
+        page.on('pageerror',lambda error:errors.append(str(error)))
+        serve_app(page,crm)
+        page.goto('https://crm.test/crm/help/course-launch/')
+        expect(page.get_by_role('heading',name='От приглашения на курс до оплаты и сертификата',exact=True)).to_be_visible()
+        page.evaluate("window.print=()=>{document.body.dataset.printRequested='1'}")
+        page.get_by_role('button',name='Распечатать / сохранить в PDF',exact=True).click()
+        page.wait_for_function("document.body.dataset.printRequested==='1'")
+        expect(page.locator('main section')).to_have_count(12)
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        assert not errors,errors
+        browser.close()
