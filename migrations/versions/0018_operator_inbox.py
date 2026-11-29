@@ -1,0 +1,79 @@
+"""Additive frozen schema for the operator inbox; no runtime model imports."""
+from alembic import op
+import sqlalchemy as sa
+revision="0018"
+down_revision="0017"
+
+def upgrade():
+    op.create_table('crm_inbox_tickets',
+        sa.Column('id',sa.String(length=36),nullable=False,primary_key=True),
+        sa.Column('person_id',sa.String(length=36),sa.ForeignKey('crm_persons.id'),nullable=False),
+        sa.Column('project_id',sa.String(length=36),sa.ForeignKey('projects.id'),nullable=True),
+        sa.Column('contact_id',sa.String(length=36),sa.ForeignKey('contacts.id'),nullable=True),
+        sa.Column('identity_id',sa.String(length=36),sa.ForeignKey('identities.id'),nullable=True),
+        sa.Column('category',sa.String(length=20),nullable=False),
+        sa.Column('topic',sa.String(length=240),nullable=False),
+        sa.Column('subject',sa.String(length=300),nullable=False),
+        sa.Column('state',sa.String(length=40),nullable=False),
+        sa.Column('owner_id',sa.BigInteger(),sa.ForeignKey('admins.telegram_id'),nullable=True),
+        sa.Column('message_seq',sa.Integer(),nullable=False),
+        sa.Column('revision',sa.Integer(),nullable=False),
+        sa.Column('created_at',sa.DateTime(timezone=True),nullable=False),
+        sa.Column('last_activity_at',sa.DateTime(timezone=True),nullable=False),
+    )
+    op.create_index('ix_crm_inbox_tickets_last_activity_at','crm_inbox_tickets',['last_activity_at'],unique=False)
+    op.create_index('ix_crm_inbox_tickets_person_id','crm_inbox_tickets',['person_id'],unique=False)
+    op.create_index('ix_crm_inbox_tickets_project_id','crm_inbox_tickets',['project_id'],unique=False)
+    op.create_index('ix_crm_inbox_tickets_state','crm_inbox_tickets',['state'],unique=False)
+    op.create_table('crm_inbox_messages',
+        sa.Column('id',sa.String(length=36),nullable=False,primary_key=True),
+        sa.Column('ticket_id',sa.String(length=36),sa.ForeignKey('crm_inbox_tickets.id'),nullable=False),
+        sa.Column('source_key',sa.String(length=240),nullable=False),
+        sa.Column('source_type',sa.String(length=30),nullable=False),
+        sa.Column('source_id',sa.String(length=80),nullable=False),
+        sa.Column('sequence',sa.Integer(),nullable=False),
+        sa.Column('direction',sa.String(length=20),nullable=False),
+        sa.Column('channel',sa.String(length=30),nullable=False),
+        sa.Column('body',sa.Text(),nullable=False),
+        sa.Column('delivery',sa.String(length=30),nullable=False),
+        sa.Column('payload',sa.JSON(),nullable=False),
+        sa.Column('occurred_at',sa.DateTime(timezone=True),nullable=False),
+        sa.Column('created_at',sa.DateTime(timezone=True),nullable=False),
+        sa.UniqueConstraint('ticket_id','sequence'),
+        sa.UniqueConstraint('source_key'),
+    )
+    op.create_index('ix_crm_inbox_messages_ticket_id','crm_inbox_messages',['ticket_id'],unique=False)
+    op.create_table('crm_inbox_reads',
+        sa.Column('ticket_id',sa.String(length=36),sa.ForeignKey('crm_inbox_tickets.id'),nullable=False,primary_key=True),
+        sa.Column('staff_id',sa.BigInteger(),sa.ForeignKey('admins.telegram_id'),nullable=False,primary_key=True),
+        sa.Column('sequence',sa.Integer(),nullable=False),
+    )
+    op.create_table('crm_inbox_preferences',
+        sa.Column('staff_id',sa.BigInteger(),sa.ForeignKey('admins.telegram_id'),nullable=False,primary_key=True),
+        sa.Column('revision',sa.Integer(),nullable=False),
+        sa.Column('value',sa.JSON(),nullable=False),
+    )
+    op.create_table('crm_inbox_configuration',
+        sa.Column('id',sa.String(length=40),nullable=False,primary_key=True),
+        sa.Column('revision',sa.Integer(),nullable=False),
+        sa.Column('value',sa.JSON(),nullable=False),
+    )
+    op.create_table('crm_inbox_commands',
+        sa.Column('id',sa.String(length=36),nullable=False,primary_key=True),
+        sa.Column('ticket_id',sa.String(length=36),sa.ForeignKey('crm_inbox_tickets.id'),nullable=False),
+        sa.Column('request_key',sa.String(length=100),nullable=False),
+        sa.Column('actor_id',sa.BigInteger(),sa.ForeignKey('admins.telegram_id'),nullable=False),
+        sa.Column('kind',sa.String(length=30),nullable=False),
+        sa.Column('payload_hash',sa.String(length=64),nullable=False),
+        sa.Column('result',sa.JSON(),nullable=False),
+        sa.Column('created_at',sa.DateTime(timezone=True),nullable=False),
+        sa.UniqueConstraint('ticket_id','request_key'),
+    )
+
+def downgrade():
+    op.drop_table('crm_inbox_commands')
+    op.drop_table('crm_inbox_configuration')
+    op.drop_table('crm_inbox_preferences')
+    op.drop_table('crm_inbox_reads')
+    op.drop_table('crm_inbox_messages')
+    op.drop_table('crm_inbox_tickets')

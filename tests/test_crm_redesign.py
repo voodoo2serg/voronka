@@ -271,7 +271,7 @@ def test_payment_vault_and_alert_rules(crm, monkeypatch, tmp_path):
             "ROBOKASSA_TEST": "1",
             "ROBOKASSA_TEST_PASSWORD1": "a" * 12,
             "ROBOKASSA_TEST_PASSWORD2": "b" * 12,
-            "YOOKASSA_SHOP_ID": "yk-shop",
+            "YOOKASSA_SHOP_ID": "123457",
             "YOOKASSA_SECRET_KEY": "yk-secret",
         }
     )
@@ -281,7 +281,7 @@ def test_payment_vault_and_alert_rules(crm, monkeypatch, tmp_path):
     assert status["robokassa"]["secrets_exposed"] is False
     saved = crm.client.put(
         "/api/crm/payment-providers/credentials",
-        json={"provider": "yookassa", "fields": {"shop_id": "yk2", "secret_key": "sec2"}},
+        json={"provider": "yookassa", "fields": {"shop_id": "123461", "secret_key": "sec2"}},
     ).json()
     assert saved["ok"] is True
     assert "sec2" not in str(saved)

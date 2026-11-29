@@ -51,6 +51,14 @@ async def shop_settings(auth=None):
     return {"account_id": auth[0], "test": data["test"], "payments_enabled": data.get("status") == "enabled"}
 
 
+async def payment_acceptance_probe():
+    """A gateway /me response alone does not prove access to payment acceptance."""
+    data=await provider_request('GET','/payments?limit=1',auth=credentials())
+    if not isinstance(data.get('items'),list):
+        raise HTTPException(502,'ЮKassa не подтвердила доступ к API приёма платежей')
+    return True
+
+
 def fiscal_settings():
     mode = os.getenv("YOOKASSA_RECEIPT_MODE", "").strip()
     vat = os.getenv("YOOKASSA_VAT_CODE", "").strip()

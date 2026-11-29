@@ -13,6 +13,8 @@ import { ACCESS_REQUEST, CONTACT_SOURCE_FILTERS, voronkaOpsHref } from './portal
 import { ActionConstructorSection } from './sections/ActionConstructorSection';
 import { AnalyticsSection } from './sections/AnalyticsSection';
 import { InboxSection } from './sections/InboxSection';
+import ActivityBoard from './sections/ActivityBoard';
+import './activity-board.css';
 import { ConnectionsVaultSection } from './sections/ConnectionsVaultSection';
 import { MediaLibrarySection } from './sections/MediaLibrarySection';
 import { PaymentsSection } from './sections/PaymentsSection';
@@ -1042,7 +1044,7 @@ export default function Workspace() {
             </div>
           )}
           {/* CRM-R6: home = projects board only — no lead-wall / «project optional» face above cards. */}
-          {!pid && section !== 'home' && (
+          {!pid && section !== 'home' && section !== 'activity' && (
             <div className="notice banner project-pick" role="status">
               {(me.projects || []).length > 0 || projectBoard.length > 0 ? (
                 <>
@@ -1078,6 +1080,7 @@ export default function Workspace() {
             </div>
           )}
           <>
+              {section === 'activity' && <ActivityBoard api={api} me={me}/>}
               {section === 'home' && (
                 <ProjectsBoardSection
                   items={projectBoard.length ? projectBoard : me.projects || []}

@@ -132,6 +132,10 @@ def apply_updates(updates: dict[str, str | None]) -> dict[str, bool]:
             raise ValueError("Неизвестный способ формирования чеков")
         if key == "YOOKASSA_VAT_CODE" and text not in {str(i) for i in range(1, 13)}:
             raise ValueError("Неверный код ставки НДС")
+        if key == "YOOKASSA_SHOP_ID" and not re.fullmatch(r"[0-9]+",text):
+            raise ValueError("Shop ID должен содержать только цифры, без подписи AgentID или shopId")
+        if key == "YOOKASSA_SECRET_KEY" and (not text.isascii() or any(c.isspace() for c in text) or chr(92) in text):
+            raise ValueError("Вставьте оригинальный API-ключ без пробелов, кириллицы и обратных слешей; не экранируйте подчёркивания")
         if key == "YOOKASSA_RETURN_URL":
             from urllib.parse import urlsplit
             parsed = urlsplit(text)

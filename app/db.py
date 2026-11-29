@@ -177,3 +177,4 @@ class Task(Base):
 # Register the additive CRM tables for metadata, tests and Alembic.
 from app import crm_models  # noqa: E402,F401
 from app import catalog_models  # noqa: E402,F401
+from app import inbox_models  # noqa: E402,F401

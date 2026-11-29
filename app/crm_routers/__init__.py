@@ -24,6 +24,7 @@ from app.crm_routers.connection_vault import router as connection_vault_router
 from app.crm_routers.signal_media_bff import router as signal_media_bff_router
 from app.crm_routers.diagnostics import router as diagnostics_router
 from app.crm_routers.catalog import router as catalog_router
+from app.crm_routers.inbox_board import router as inbox_board_router
 
 
 def build_router() -> APIRouter:
@@ -37,6 +38,7 @@ def build_router() -> APIRouter:
     router.include_router(signal_media_bff_router)
     router.include_router(diagnostics_router)
     router.include_router(catalog_router)
+    router.include_router(inbox_board_router)
     router.include_router(contacts_router)
     router.include_router(commerce_router)
     router.include_router(campaigns_router)

@@ -25,6 +25,9 @@ export function PaymentsSection({
 }) {
   const [creds, setCreds] = useState<Row | null>(null);
   const [alerts, setAlerts] = useState<Row[]>([]);
+  const [ykChecks,setYkChecks]=useState<Row[]>([]);
+  const [ykCheck,setYkCheck]=useState('');
+  const [ykCheckError,setYkCheckError]=useState(false);
   const [rk, setRk] = useState({
     login: '',
     test_mode: true,
@@ -53,6 +56,8 @@ export function PaymentsSection({
     ]);
     setCreds(c);
     setAlerts(a.items || []);
+    const checks=await api('/payment-providers/yookassa/check-history');
+    setYkChecks(checks.items||[]);
     const rf = c.robokassa?.fields || {};
     setRk((prev) => ({
       ...prev,
@@ -249,18 +254,21 @@ export function PaymentsSection({
             >
               <h3>Учётные данные</h3>
               <label>
-                Shop ID
-                <input value={yk.shop_id} onChange={(e) => setYk({ ...yk, shop_id: e.target.value })} />
+                Shop ID — только цифры
+                <input inputMode="numeric" autoComplete="off" placeholder={creds?.yookassa?.fields?.shop_id?'ID сохранён; оставьте пустым для сохранения':'Например, 520506'} value={yk.shop_id} onChange={(e) => setYk({ ...yk, shop_id: e.target.value })} />
               </label>
               <label>
                 Secret key
                 <input
                   type="password"
+                  autoComplete="new-password"
+                  placeholder={creds?.yookassa?.fields?.secret_key?'Ключ сохранён':'Вставьте оригинальный API-ключ'}
                   value={yk.secret_key}
                   onChange={(e) => setYk({ ...yk, secret_key: e.target.value })}
                 />
               </label>
               <p className="fine">Ключ хранится на сервере и не возвращается в браузер. Пустое поле сохраняет ранее введённый ключ. Подпись webhook вводить не нужно.</p>
+              <p className="fine">Нужны shopId и ключ одного магазина для приёма оплат. AgentID шлюза выплат здесь не подходит. Ключ вставляется как есть, без кавычек, обратных слешей и экранирования подчёркиваний. Тестовый магазин определяется ответом ЮKassa.</p>
               <label>Формирование чеков
                 <select aria-label="Формирование чеков" value={yk.receipt_mode} onChange={e => setYk({...yk, receipt_mode: e.target.value})}>
                   <option value="">Выберите способ</option>
@@ -295,14 +303,31 @@ export function PaymentsSection({
                 disabled={busy}
                 onClick={() =>
                   void onBusy(async () => {
-                    const r = await api('/payment-providers/yookassa/test-ping', 'POST');
-                    onNotice(r.ok ? `ЮKassa: ключ принят; ${r.test ? 'тестовый' : 'рабочий'} магазин; ${r.payments_enabled ? 'приём разрешён' : 'приём пока запрещён'}. Платёж не создавался.` : 'Подключение не подтверждено');
-                    await afterSave();
+                    setYkCheckError(false);setYkCheck('Проверяем сохранённые данные…');
+                    try {
+                      // Check newly entered credentials, without switching the payment gate.
+                      if(yk.shop_id.trim()||yk.secret_key.trim()) {
+                        const fields:Record<string,string>={};
+                        if(yk.shop_id.trim())fields.shop_id=yk.shop_id.trim();
+                        if(yk.secret_key.trim())fields.secret_key=yk.secret_key.trim();
+                        await api('/payment-providers/credentials','PUT',{provider:'yookassa',fields,project_id:pid||undefined});
+                        setYk(p=>({...p,shop_id:'',secret_key:''}));
+                      }
+                      const r = await api('/payment-providers/yookassa/test-ping', 'POST');
+                      const result=r.ok ? `Ключ принят. ${r.test ? 'Тестовый' : 'Рабочий'} магазин; ${r.payments_enabled ? 'приём разрешён ЮKassa' : 'приём пока запрещён ЮKassa'}. Платёж не создавался.` : 'Подключение не подтверждено';
+                      setYkCheck(result);onNotice('ЮKassa: '+result);
+                    } catch(e) {setYkCheckError(true);setYkCheck((e as Error).message)}
+                    await loadOwnerExtras();
                   })
                 }
               >
                 Проверить подключение
               </button>
+              {ykCheck&&<p role={ykCheckError?'alert':'status'} className={ykCheckError?'notice error':'notice'}>{ykCheck}</p>}
+              <p className="fine">Проверка сохраняет введённые ID и ключ, затем запрашивает настройки магазина. Она не создаёт платёж и не включает приём оплат.</p>
+              <h3>Журнал проверок подключения</h3>
+              {!ykChecks.length&&<p>Проверок пока нет. Нажмите «Проверить подключение».</p>}
+              {ykChecks.map(c=><p key={c.id}><time>{new Date(c.at).toLocaleString('ru-RU')}</time> · <b>{c.ok?'Успешно':'Ошибка'}</b> · {c.note}{c.ok?` · ${c.test?'Тестовый':'Рабочий'} магазин`:''}</p>)}
             </form>
           )}
         </section>

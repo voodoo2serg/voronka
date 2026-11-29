@@ -92,10 +92,15 @@ def resolve_intent_router_next(node, matched: str | None) -> str | None:
     return miss if isinstance(miss, str) and miss.strip() else None
 
 def event(db, kind, connection_id=None, contact_id=None, run_id=None, actor_id=None, **payload):
-    db.add(Event(id=uid(), kind=kind, connection_id=connection_id, contact_id=contact_id,
-                 run_id=run_id, actor_id=actor_id, payload=payload))
+    row=Event(id=uid(), kind=kind, connection_id=connection_id, contact_id=contact_id,
+                 run_id=run_id, actor_id=actor_id, payload=payload,created_at=now())
+    db.add(row)
+    from app.inbox_service import on_event
+    on_event(db,row)
 
 def queue(db, identity, payload, run=None):
+    if run and (run.state or {}).get('_inbox_ticket_id'):
+        payload={**payload,**{k:v for k,v in run.state.items() if k in ('_inbox_ticket_id','_inbox_person_id','_inbox_purpose','_inbox_actor_id')}}
     position = 0
     if run:
         position = (db.scalar(select(func.max(Outbox.position)).where(Outbox.run_id == run.id)) or 0) + 1
@@ -103,6 +108,8 @@ def queue(db, identity, payload, run=None):
         run_id=run.id if run else None, chat_id=identity.chat_id, payload=payload,
         position=position, created_at=now(), due_at=now())
     db.add(out)
+    from app.inbox_service import on_outbox
+    on_outbox(db,out)
     return out
 
 def prompt(db, run, identity, question, state):

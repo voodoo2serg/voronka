@@ -110,6 +110,11 @@ def outgoing():
         if not connection or not connection.active:
             row.status, row.error = "failed", "connection_disabled"
             return True
+        from app.inbox_service import validate_board_send
+        board_allowed,board_reason=validate_board_send(db,row)
+        if not board_allowed:
+            row.status,row.error='cancelled',board_reason
+            return True
         if row.payload.get("crm_campaign_id"):
             from app.crm_models import Campaign, Profile
             campaign = db.get(Campaign, row.payload["crm_campaign_id"])
@@ -215,6 +220,7 @@ def main():
             raise SystemExit("Another worker is already running")
         lock.commit()
     catalogue_poll_at = 0
+    inbox_poll_at = 0
     while True:
         if lock is not None:
             # Exit on a lost DB session: its advisory lock may have been released.
@@ -227,6 +233,10 @@ def main():
             did_work = outgoing() or did_work
             did_work = timers() or did_work
             did_work = integrations_tick() or did_work
+            if time.time()-inbox_poll_at>=10:
+                from app.inbox_service import sync
+                with Session.begin() as db:sync(db,200,recent=False)
+                inbox_poll_at=time.time()
             if time.time() - catalogue_poll_at >= 30:
                 import asyncio
                 from app.catalog_finance import poll

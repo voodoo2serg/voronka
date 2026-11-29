@@ -6,6 +6,12 @@ from urllib.parse import urlparse
 import pytest
 from test_crm import crm
 from test_operational import system
+from test_inbox_board import enabled
+# Existing CI selects this module explicitly; keep the new board scenarios in that job.
+from test_inbox_browser import (
+    test_activity_filters_clients_thread_and_settings,
+    test_payment_connection_checks_new_input_and_persists_result,
+)
 
 pytestmark = pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Browser job only')
 
@@ -27,6 +33,8 @@ def test_yookassa_settings_save_and_real_check_ui(crm, monkeypatch, tmp_path, wi
         checks.append(True)
         return {'test': True, 'payments_enabled': True}
     monkeypatch.setattr('app.yookassa.shop_settings', settings)
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr('app.yookassa.payment_acceptance_probe',AsyncMock(return_value=True))
     root = Path('web/out').resolve()
     crm.client.headers.pop('Authorization', None)
     def serve(route):
@@ -55,7 +63,7 @@ def test_yookassa_settings_save_and_real_check_ui(crm, monkeypatch, tmp_path, wi
         page.locator('button.project-card').filter(has_text='Соло-PR').click()
         page.goto('http://crm.test/crm/?breakglass=1#payments')
         panel = page.locator('section.panel').filter(has=page.get_by_role('heading', name='ЮKassa', exact=True))
-        panel.get_by_label('Shop ID', exact=True).fill('12345')
+        panel.get_by_label('Shop ID — только цифры', exact=True).fill('12345')
         panel.get_by_label('Secret key', exact=True).fill('browser-test-key')
         panel.get_by_label('Формирование чеков', exact=True).select_option('provider')
         panel.get_by_label('Ставка НДС', exact=True).select_option('1')
@@ -63,7 +71,7 @@ def test_yookassa_settings_save_and_real_check_ui(crm, monkeypatch, tmp_path, wi
         expect(panel.get_by_label('Secret key', exact=True)).to_have_value('')
         assert os.getenv('YOOKASSA_SECRET_KEY') == 'browser-test-key'
         panel.get_by_role('button', name='Проверить подключение', exact=True).click()
-        expect(page.get_by_role('status')).to_contain_text('ключ принят; тестовый магазин')
+        expect(panel.get_by_role('status')).to_contain_text('Ключ принят. Тестовый магазин')
         assert checks and not errors
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.screenshot(path=str(Path(os.getenv('CRM_SCREENSHOT_DIR','/tmp')) / f'yookassa-{width}.png'), full_page=True)

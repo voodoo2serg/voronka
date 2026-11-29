@@ -3,6 +3,7 @@ export function Icon({ name }: { name: string }) {
     home: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
     overview: 'M4 4h16v4H4z M4 11h7v9H4z M13 11h7v9h-7z',
     contacts: 'M8 3h8 M5 7h14v14H5z M9 11h6 M9 15h6',
+    activity: 'M3 4h5v16H3z M10 4h5v12h-5z M17 4h4v9h-4z',
     inbox: 'M4 4h16v12H4z M4 16l8-5 8 5',
     deals: 'M3 4h5v16H3z M10 4h5v10h-5z M17 4h4v13h-4z',
     products: 'M12 3l9 9-9 9-9-9z',
