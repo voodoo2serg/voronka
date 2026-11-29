@@ -21,6 +21,8 @@ from app.integrations import (
 DEFAULT_SCOPES = (
     "campaign:*",
     "asset:read",
+    "catalog:read",
+    "catalog:link",
     "asset:import",
     "contact:segment:read",
     "connection:hub:read",

@@ -153,6 +153,8 @@ def update_product(product_id: str, body: ProductBody, admin=Depends(crm_actor))
     data["config"] = _normalize_product_config(data.get("config") or {})
     with Session.begin() as db:
         row = must(db.get(Product, product_id)); project_access(db, admin, row.project_id)
+        if (row.config or {}).get('catalog_revision_id'):
+            raise HTTPException(409,'Опубликованную услугу изменяйте новой версией в разделе «Услуги и цены»')
         previous_course_id = _course_id_from_config(row.config)
         for key, value in data.items(): setattr(row, key, value)
         _sync_product_course_bind(

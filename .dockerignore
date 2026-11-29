@@ -13,3 +13,7 @@ app/crm_static
 compose*.yaml
 compose*.yml
 .deploy-*
+.voronka-fernet.key
+.voronka-payment-secrets.env
+.payment-secrets.env
+payment-secrets.env

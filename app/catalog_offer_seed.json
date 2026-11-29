@@ -1,0 +1,199 @@
+{
+  "source": "solo_pr/src/app/offer/page.tsx @ 7efd880",
+  "items": [
+    {
+      "source_name": "Бесплатный 4-дневный онлайн-интенсив",
+      "source_price_text": "Бесплатно",
+      "draft": {
+        "name": "Бесплатный 4-дневный онлайн-интенсив",
+        "kind": "course",
+        "description": "",
+        "result": "",
+        "duration": "",
+        "unit": "услуга",
+        "price_type": "free",
+        "price_minor": 0,
+        "public": false,
+        "conditions": "Источник для сверки: опубликованный прайс /offer — Бесплатно. Необходимо подтвердить состав, сроки и налоговые условия."
+      }
+    },
+    {
+      "source_name": "Практикум «ИИ в PR: практическое применение»",
+      "source_price_text": "29 000 ₽",
+      "draft": {
+        "name": "Практикум «ИИ в PR: практическое применение»",
+        "kind": "course",
+        "description": "",
+        "result": "",
+        "duration": "",
+        "unit": "услуга",
+        "price_type": "fixed",
+        "price_minor": 2900000,
+        "public": false,
+        "conditions": "Источник для сверки: опубликованный прайс /offer — 29 000 ₽. Необходимо подтвердить состав, сроки и налоговые условия."
+      }
+    },
+    {
+      "source_name": "Флагман «Коммуникации за пределами PR»",
+      "source_price_text": "180 000 ₽",
+      "draft": {
+        "name": "Флагман «Коммуникации за пределами PR»",
+        "kind": "course",
+        "description": "",
+        "result": "",
+        "duration": "",
+        "unit": "услуга",
+        "price_type": "fixed",
+        "price_minor": 18000000,
+        "public": false,
+        "conditions": "Источник для сверки: опубликованный прайс /offer — 180 000 ₽. Необходимо подтвердить состав, сроки и налоговые условия."
+      }
+    },
+    {
+      "source_name": "Флагман с зачётом за ранее оплаченный ИИ-практикум",
+      "source_price_text": "165 000 ₽",
+      "draft": {
+        "name": "Флагман с зачётом за ранее оплаченный ИИ-практикум",
+        "kind": "course",
+        "description": "",
+        "result": "",
+        "duration": "",
+        "unit": "услуга",
+        "price_type": "quote",
+        "price_minor": 0,
+        "public": false,
+        "conditions": "Источник для сверки: опубликованный прайс /offer — 165 000 ₽. Необходимо подтвердить состав, сроки и налоговые условия."
+      }
+    },
+    {
+      "source_name": "Коммуникационная диагностика бизнеса",
+      "source_price_text": "180 000 ₽",
+      "draft": {
+        "name": "Коммуникационная диагностика бизнеса",
+        "kind": "consultation",
+        "description": "",
+        "result": "",
+        "duration": "",
+        "unit": "услуга",
+        "price_type": "fixed",
+        "price_minor": 18000000,
+        "public": false,
+        "conditions": "Источник для сверки: опубликованный прайс /offer — 180 000 ₽. Необходимо подтвердить состав, сроки и налоговые условия."
+      }
+    },
+    {
+      "source_name": "Исследование для бизнеса",
+      "source_price_text": "По КП",
+      "draft": {
+        "name": "Исследование для бизнеса",
+        "kind": "consultation",
+        "description": "",
+        "result": "",
+        "duration": "",
+        "unit": "услуга",
+        "price_type": "quote",
+        "price_minor": 0,
+        "public": false,
+        "conditions": "Источник для сверки: опубликованный прайс /offer — По КП. Необходимо подтвердить состав, сроки и налоговые условия."
+      }
+    },
+    {
+      "source_name": "Стратегическая сессия для бизнеса",
+      "source_price_text": "По КП",
+      "draft": {
+        "name": "Стратегическая сессия для бизнеса",
+        "kind": "consultation",
+        "description": "",
+        "result": "",
+        "duration": "",
+        "unit": "услуга",
+        "price_type": "quote",
+        "price_minor": 0,
+        "public": false,
+        "conditions": "Источник для сверки: опубликованный прайс /offer — По КП. Необходимо подтвердить состав, сроки и налоговые условия."
+      }
+    },
+    {
+      "source_name": "Индивидуальное стратегическое сопровождение",
+      "source_price_text": "300 000 ₽",
+      "draft": {
+        "name": "Индивидуальное стратегическое сопровождение",
+        "kind": "consultation",
+        "description": "",
+        "result": "",
+        "duration": "",
+        "unit": "услуга",
+        "price_type": "fixed",
+        "price_minor": 30000000,
+        "public": false,
+        "conditions": "Источник для сверки: опубликованный прайс /offer — 300 000 ₽. Необходимо подтвердить состав, сроки и налоговые условия."
+      }
+    },
+    {
+      "source_name": "«Стратегический партнёр PR-директора»",
+      "source_price_text": "300 000 ₽",
+      "draft": {
+        "name": "«Стратегический партнёр PR-директора»",
+        "kind": "consultation",
+        "description": "",
+        "result": "",
+        "duration": "",
+        "unit": "услуга",
+        "price_type": "fixed",
+        "price_minor": 30000000,
+        "public": false,
+        "conditions": "Источник для сверки: опубликованный прайс /offer — 300 000 ₽. Необходимо подтвердить состав, сроки и налоговые условия."
+      }
+    },
+    {
+      "source_name": "Расширенное индивидуальное сопровождение",
+      "source_price_text": "450 000–500 000 ₽",
+      "draft": {
+        "name": "Расширенное индивидуальное сопровождение",
+        "kind": "consultation",
+        "description": "",
+        "result": "",
+        "duration": "",
+        "unit": "услуга",
+        "price_type": "range",
+        "price_minor": 45000000,
+        "public": false,
+        "conditions": "Источник для сверки: опубликованный прайс /offer — 450 000–500 000 ₽. Необходимо подтвердить состав, сроки и налоговые условия.",
+        "max_price_minor": 50000000
+      }
+    },
+    {
+      "source_name": "Кризисный консалтинг",
+      "source_price_text": "От 450 000 ₽, итог по КП",
+      "draft": {
+        "name": "Кризисный консалтинг",
+        "kind": "consultation",
+        "description": "",
+        "result": "",
+        "duration": "",
+        "unit": "услуга",
+        "price_type": "from",
+        "price_minor": 45000000,
+        "public": false,
+        "conditions": "Источник для сверки: опубликованный прайс /offer — От 450 000 ₽, итог по КП. Необходимо подтвердить состав, сроки и налоговые условия."
+      }
+    },
+    {
+      "source_name": "Закрытый профессиональный круглый стол",
+      "source_price_text": "15 000–25 000 ₽ / место",
+      "draft": {
+        "name": "Закрытый профессиональный круглый стол",
+        "kind": "consultation",
+        "description": "",
+        "result": "",
+        "duration": "",
+        "unit": "место",
+        "price_type": "range",
+        "price_minor": 1500000,
+        "public": false,
+        "conditions": "Источник для сверки: опубликованный прайс /offer — 15 000–25 000 ₽ / место. Необходимо подтвердить состав, сроки и налоговые условия.",
+        "max_price_minor": 2500000
+      }
+    }
+  ]
+}

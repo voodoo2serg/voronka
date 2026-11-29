@@ -917,7 +917,7 @@ async def public_quote(request: Request, body: QuoteBody):
         raise HTTPException(422, str(exc))
     with Session.begin() as db:
         product = must(db.get(Product, body.product_id))
-        if product.project_id != body.project_id or not product.active:
+        if product.project_id != body.project_id:
             raise HTTPException(422, "Продукт не продаётся")
         prior = db.scalar(select(Order).where(Order.project_id == body.project_id, Order.request_key == body.request_key))
         if prior:
@@ -926,6 +926,10 @@ async def public_quote(request: Request, body: QuoteBody):
                 raise HTTPException(409, "Ключ уже использован для другого покупателя или продукта")
             row = prior
         else:
+            if not product.active:
+                raise HTTPException(422, 'Продукт не продаётся')
+            if (product.config or {}).get('catalog_revision_id'):
+                raise HTTPException(409, 'Эта услуга оформляется через опубликованные условия /services/' + product.id)
             profile = db.scalar(select(Profile).where(Profile.project_id == body.project_id, Profile.email == email))
             if profile is None:
                 profile = create_profile(

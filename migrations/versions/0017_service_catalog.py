@@ -1,0 +1,80 @@
+"""Additive frozen schema for the service catalogue; no runtime model imports."""
+from alembic import op
+import sqlalchemy as sa
+revision="0017"
+down_revision="0016"
+
+def upgrade():
+    op.create_table('crm_catalog_revisions',
+        sa.Column('id',sa.String(length=36),nullable=False,primary_key=True),
+        sa.Column('product_id',sa.String(length=36),sa.ForeignKey('crm_products.id'),nullable=False),
+        sa.Column('project_id',sa.String(length=36),sa.ForeignKey('projects.id'),nullable=False),
+        sa.Column('version',sa.Integer(),nullable=False),
+        sa.Column('payload',sa.JSON(),nullable=False),
+        sa.Column('sha256',sa.String(length=64),nullable=False),
+        sa.Column('actor_id',sa.Integer(),nullable=False),
+        sa.Column('created_at',sa.DateTime(timezone=True),nullable=False),
+        sa.UniqueConstraint('product_id','version'),
+    )
+    op.create_index('ix_crm_catalog_revisions_product_id','crm_catalog_revisions',['product_id'],unique=False)
+    op.create_index('ix_crm_catalog_revisions_project_id','crm_catalog_revisions',['project_id'],unique=False)
+    op.create_table('crm_catalog_publications',
+        sa.Column('id',sa.String(length=36),nullable=False,primary_key=True),
+        sa.Column('project_id',sa.String(length=36),sa.ForeignKey('projects.id'),nullable=False),
+        sa.Column('version',sa.Integer(),nullable=False),
+        sa.Column('payload',sa.JSON(),nullable=False),
+        sa.Column('sha256',sa.String(length=64),nullable=False),
+        sa.Column('state',sa.String(length=30),nullable=False),
+        sa.Column('actor_id',sa.Integer(),nullable=False),
+        sa.Column('created_at',sa.DateTime(timezone=True),nullable=False),
+        sa.Column('activated_at',sa.DateTime(timezone=True),nullable=True),
+        sa.UniqueConstraint('project_id','version'),
+    )
+    op.create_index('ix_crm_catalog_publications_project_id','crm_catalog_publications',['project_id'],unique=False)
+    op.create_table('crm_catalog_payment_links',
+        sa.Column('id',sa.String(length=36),nullable=False,primary_key=True),
+        sa.Column('token_hash',sa.String(length=64),nullable=False),
+        sa.Column('project_id',sa.String(length=36),sa.ForeignKey('projects.id'),nullable=False),
+        sa.Column('revision_id',sa.String(length=36),sa.ForeignKey('crm_catalog_revisions.id'),nullable=False),
+        sa.Column('publication_id',sa.String(length=36),sa.ForeignKey('crm_catalog_publications.id'),nullable=False),
+        sa.Column('order_id',sa.String(length=36),sa.ForeignKey('crm_orders.id'),nullable=True),
+        sa.Column('recipient_email',sa.String(length=250),nullable=False),
+        sa.Column('campaign_id',sa.String(length=100),nullable=False),
+        sa.Column('part_index',sa.Integer(),nullable=False),
+        sa.Column('expires_at',sa.DateTime(timezone=True),nullable=False),
+        sa.Column('revoked_at',sa.DateTime(timezone=True),nullable=True),
+        sa.Column('created_at',sa.DateTime(timezone=True),nullable=False),
+        sa.UniqueConstraint('token_hash'),
+    )
+    op.create_index('ix_crm_catalog_payment_links_project_id','crm_catalog_payment_links',['project_id'],unique=False)
+    op.create_table('crm_catalog_acceptances',
+        sa.Column('id',sa.String(length=36),nullable=False,primary_key=True),
+        sa.Column('order_id',sa.String(length=36),sa.ForeignKey('crm_orders.id'),nullable=False),
+        sa.Column('request_key',sa.String(length=100),nullable=False),
+        sa.Column('publication_id',sa.String(length=36),sa.ForeignKey('crm_catalog_publications.id'),nullable=False),
+        sa.Column('revision_id',sa.String(length=36),sa.ForeignKey('crm_catalog_revisions.id'),nullable=False),
+        sa.Column('evidence',sa.JSON(),nullable=False),
+        sa.Column('created_at',sa.DateTime(timezone=True),nullable=False),
+        sa.UniqueConstraint('order_id','request_key'),
+    )
+    op.create_table('crm_catalog_actions',
+        sa.Column('id',sa.String(length=36),nullable=False,primary_key=True),
+        sa.Column('order_id',sa.String(length=36),sa.ForeignKey('crm_orders.id'),nullable=False),
+        sa.Column('kind',sa.String(length=30),nullable=False),
+        sa.Column('request_key',sa.String(length=100),nullable=False),
+        sa.Column('payload',sa.JSON(),nullable=False),
+        sa.Column('state',sa.String(length=30),nullable=False),
+        sa.Column('external_id',sa.String(length=100),nullable=True),
+        sa.Column('evidence',sa.JSON(),nullable=False),
+        sa.Column('actor_id',sa.Integer(),nullable=False),
+        sa.Column('created_at',sa.DateTime(timezone=True),nullable=False),
+        sa.UniqueConstraint('order_id','request_key'),
+    )
+    op.create_index('ix_crm_catalog_actions_order_id','crm_catalog_actions',['order_id'],unique=False)
+
+def downgrade():
+    op.drop_table('crm_catalog_actions')
+    op.drop_table('crm_catalog_acceptances')
+    op.drop_table('crm_catalog_payment_links')
+    op.drop_table('crm_catalog_publications')
+    op.drop_table('crm_catalog_revisions')

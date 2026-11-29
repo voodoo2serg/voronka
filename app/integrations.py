@@ -325,6 +325,11 @@ def enqueue_access_event(db, *, kind: str, grant, order, profile, financial: dic
     hints = _product_hints(order)
     if grant.resource and "course_id" not in hints:
         hints["course_id"] = grant.resource
+    # The site uses its own CMS course ID; LMS keeps the external course ID.
+    site_hints = {**hints}
+    site_course = ((order.snapshot or {}).get('config') or {}).get('site_course_id')
+    if (order.snapshot or {}).get('catalog') and site_course:
+        site_hints['course_id'] = site_course
     enqueue_event(
         db,
         destination=DEST_SOLO,
@@ -347,7 +352,7 @@ def enqueue_access_event(db, *, kind: str, grant, order, profile, financial: dic
             "financial": financial or {},
             "source": "voronka",
             "correlation_id": order.id,
-            **hints,
+            **site_hints,
         },
     )
     # Keep the notification intent durable. Delivery waits for LMS confirmation.
@@ -768,6 +773,8 @@ def _confirm_enrollment(db, row: IntegrationOutbox) -> bool:
 def deliver_one(db, row: IntegrationOutbox) -> bool:
     """Attempt HTTP delivery. Returns True if work was done."""
     url = _url(row.destination)
+    if row.kind == 'catalog.published' and url:
+        url = os.getenv('SOLO_PR_CATALOG_URL') or url.split('/api/')[0].rstrip('/') + '/api/integrations/catalog'
     secret = _secret(row.destination)
     if not url or not secret:
         # Keep neighbor money/access/CE events retryable when env is filled later
@@ -803,6 +810,12 @@ def deliver_one(db, row: IntegrationOutbox) -> bool:
         with httpx.Client(timeout=20) as client:
             response = client.post(url, content=body, headers=headers)
         if 200 <= response.status_code < 300:
+            if row.kind == 'catalog.published':
+                ack=response.json()
+                if ack.get('publication_id') != row.payload.get('publication_id') or ack.get('sha256') != row.payload.get('sha256') or ack.get('status') not in ('active','superseded'):
+                    return _defer_delivery(row,'catalog_ack_mismatch')
+                from app.catalog import acknowledge
+                acknowledge(db,ack['publication_id'],ack['sha256'],ack['status'])
             if row.destination == DEST_SIGNAL:
                 status = response.json().get("status")
                 if status in {"no_enabled_rule", "template_unapproved", "delivery_not_enabled",
