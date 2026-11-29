@@ -22,6 +22,7 @@ export function SystemHelpModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="system-help-body">
+          <section><h3>Пошаговая работа организатора</h3><p><a href="/crm/help/course-launch/" target="_blank" rel="noreferrer">Курс: анкета, материалы, четыре услуги, оплата, вход в LMS и сертификат →</a></p></section>
           <section>
             <h3>Общее описание</h3>
             <p>

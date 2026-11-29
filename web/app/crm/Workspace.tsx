@@ -961,6 +961,7 @@ export default function Workspace() {
           </div>
           <div className="staff-chrome__actions" role="toolbar" aria-label="Действия">
             <div className="staff-chrome__platform" role="group" aria-label="Платформа">
+              <a href={'/crm/help/course-launch/#'+(({products:'products',payments:'payments',connections:'payments',campaigns:'links',activity:'monitor'} as Record<string,string>)[section]||'prepare')} target="_blank" rel="noreferrer" aria-label="Пошаговая помощь организатору">Курс: инструкция ↗</a>
               <SignalLauncher role={typeof me?.role === 'string' ? me.role : undefined} />
               <button
                 type="button"

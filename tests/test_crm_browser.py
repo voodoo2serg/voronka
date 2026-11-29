@@ -143,3 +143,32 @@ def test_browser_login_create_contact_deal_and_import(crm,width):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), 'Page overflows horizontally'
         assert not errors,errors
         browser.close()
+
+
+from test_yookassa_connections import configured
+
+@pytest.mark.parametrize('width',[1440,390])
+def test_payment_directory_preserves_current_shop(configured,monkeypatch,width):
+    from playwright.sync_api import sync_playwright,expect
+    from unittest.mock import AsyncMock
+    from test_inbox_browser import serve_app
+    from app import yookassa_connections as service
+    monkeypatch.setattr(service,'probe',AsyncMock(return_value={'state':'ready','test':True,'payments_enabled':True,'note':'Приём подтверждён'}))
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_EXECUTABLE_PATH') or None)
+        page=browser.new_page(viewport={'width':width,'height':1000});serve_app(page,configured)
+        page.goto('https://crm.test/crm/?breakglass=1&project=p#payments')
+        directory=page.get_by_role('region',name='Текущие подключения ЮKassa',exact=True)
+        expect(directory.get_by_text('Приём платежей · Shop ID: 1542457',exact=True)).to_be_visible()
+        directory.get_by_role('button',name='Добавить подключение ЮKassa',exact=True).click()
+        directory.get_by_label('Название подключения',exact=True).fill('Второй магазин')
+        directory.get_by_label('Shop ID или AgentID',exact=True).fill('1234567')
+        directory.get_by_label('API-ключ нового подключения',exact=True).fill('test_other_fixture_key')
+        directory.get_by_role('button',name='Сохранить отдельное подключение',exact=True).click()
+        expect(directory.get_by_role('heading',name='Второй магазин',exact=True)).to_be_visible()
+        assert os.getenv('YOOKASSA_SHOP_ID')=='1542457' and os.getenv('YOOKASSA_ENABLED')=='1'
+        directory.get_by_role('button',name='Проверить подключение 1234567',exact=True).click()
+        expect(directory.get_by_text('Приём подтверждён · Тестовый',exact=True)).to_be_visible()
+        expect(directory.locator('.yk-card')).to_have_count(2)
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        browser.close()
