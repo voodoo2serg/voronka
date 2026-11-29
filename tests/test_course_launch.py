@@ -108,3 +108,23 @@ def test_completion_only_marks_identified_course_and_missing_marker_marks_none(c
     with crm.db() as db:
         assert db.get(Order,first['id']).academic_complete
         assert not db.get(Order,second['id']).academic_complete
+
+
+def test_payment_delivery_wire_keeps_project_context_without_lms_confirmation(crm,monkeypatch):
+    import httpx
+    from unittest.mock import patch
+    o=setup_course(crm,complete=False)
+    monkeypatch.setattr(integrations,'_url',lambda destination:'https://signal.example.test/events')
+    monkeypatch.setattr(integrations,'_secret',lambda destination:'fixture-secret')
+    monkeypatch.setattr(integrations,'_confirm_enrollment',lambda *a:(_ for _ in ()).throw(AssertionError('Payment must not wait for LMS')))
+    with crm.db.begin() as db:
+        row=db.get(Order,o['id']);profile=db.get(Profile,row.profile_id)
+        event=service.queue_payment_receipt(db,'course-payment',row,profile,balance(db,row))
+        with patch('app.integrations.httpx.Client') as cls:
+            cls.return_value.__enter__.return_value.post.return_value=httpx.Response(202,json={'status':'queued'})
+            assert integrations.deliver_one(db,event)
+            wire=json.loads(cls.return_value.__enter__.return_value.post.call_args.kwargs['content'])
+        assert wire['project_id']=='p' and wire['order_id']==row.id
+        assert wire['event_type']=='payment.received'
+        assert wire['email']=='buyer@example.test'
+        assert event.state=='sent'

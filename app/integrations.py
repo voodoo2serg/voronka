@@ -806,7 +806,7 @@ def deliver_one(db, row: IntegrationOutbox) -> bool:
             "service": (row.payload or {}).get("service") or "",
         }
         if row.kind=="payment.received":
-            payload.update({k:(row.payload or {}).get(k,"") for k in ('payment_amount','remaining_amount','course_start','next_steps')})
+            payload.update({k:(row.payload or {}).get(k,"") for k in ('project_id','order_id','payment_amount','remaining_amount','course_start','next_steps')})
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
     else:
         payload = build_wire_payload(row)
@@ -834,7 +834,7 @@ def deliver_one(db, row: IntegrationOutbox) -> bool:
                     row.last_error = "signal_event_not_queued"
                     return True
                 from app.crm_models import AccessGrant, Order, Profile
-                grant = db.get(AccessGrant, row.payload.get("grant_id"))
+                grant = db.get(AccessGrant, row.payload["grant_id"]) if row.payload.get("grant_id") else None
                 if grant:
                     order = db.get(Order, grant.order_id)
                     if order:
