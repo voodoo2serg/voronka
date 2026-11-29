@@ -226,3 +226,7 @@ a.auth-secondary:hover{background:#f1f1ef;text-decoration:none}
 .pricebook button{white-space:normal;overflow-wrap:anywhere}
 .pricebook .pb-grid>div{min-width:0}
 .pricebook .panel{box-sizing:border-box;max-width:100%}
+.sidebar{overflow-x:hidden}
+.sidebar>nav{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden}
+.sidebar>.wordmark,.sidebar>.portal-chrome,.sidebar>.project-label,.sidebar>.work-today,.sidebar>.sidebar-bottom{flex-shrink:0}
+@media(max-width:650px){.sidebar .nav.nav-secondary{font-size:0}}

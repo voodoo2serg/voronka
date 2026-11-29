@@ -101,7 +101,7 @@ def test_clear_credentials_clears_project_vault(crm):
         json={
             "provider": "yookassa",
             "project_id": "p",
-            "fields": {"shop_id": "keep-me", "secret_key": "secret-to-clear-ZZZZ"},
+            "fields": {"shop_id": "123460", "secret_key": "secret-to-clear-ZZZZ"},
         },
     )
     assert saved.status_code == 200, saved.text
@@ -152,16 +152,18 @@ def test_payments_credentials_upsert_vault_and_ping(crm):
 
 def test_connection_vault_dual_write_makes_yookassa_ready(crm, monkeypatch):
     async def settings():
-        assert os.getenv("YOOKASSA_SHOP_ID") == "yk-shop-9"
+        assert os.getenv("YOOKASSA_SHOP_ID") == "123459"
         assert os.getenv("YOOKASSA_SECRET_KEY") == "yk-secret-R9xxxx"
         return {"test": True, "payments_enabled": True}
-    monkeypatch.setattr("app.yookassa.shop_settings", settings)
+    monkeypatch.setattr('app.yookassa.shop_settings', settings)
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr('app.yookassa.payment_acceptance_probe',AsyncMock(return_value=True))
     created = crm.client.post(
         "/api/crm/projects/p/connection-vault",
         json={
             "type": "yookassa",
             "label": "YK R9",
-            "meta": {"shop_id": "yk-shop-9", "enabled": False},
+            "meta": {"shop_id": "123459", "enabled": False},
             "secrets": {"secret_key": "yk-secret-R9xxxx", "webhook_secret": "wh-R9"},
         },
     )
@@ -246,7 +248,7 @@ def test_robokassa_fail_fires_not_paid(crm):
 def test_yookassa_webhook_paid_and_canceled(crm, monkeypatch):
     payment_vault.apply_updates(
         {
-            "YOOKASSA_SHOP_ID": "shop-yk",
+            "YOOKASSA_SHOP_ID": "123458",
             "YOOKASSA_SECRET_KEY": "secret-yk",
             "YOOKASSA_WEBHOOK_SECRET": "whsec",
             "YOOKASSA_ENABLED": "1",
@@ -270,7 +272,7 @@ def test_yookassa_webhook_paid_and_canceled(crm, monkeypatch):
         inv_id = inv.id
         db.flush()
         db.add(PaymentCheckout(id="r9-checkout-1", order_id=o["id"], invoice_id=inv_id,
-            request_key="r9-request-1", shop_id="shop-yk", request_payload={}, external_id="yk-pay-1"))
+            request_key="r9-request-1", shop_id="123458", request_payload={}, external_id="yk-pay-1"))
     verified = {"id": "yk-pay-1", "status": "succeeded", "paid": True, "test": False,
                 "amount": {"value": "200.00", "currency": "RUB"},
                 "metadata": {"invoice_id": inv_id}}
@@ -308,7 +310,7 @@ def test_yookassa_webhook_paid_and_canceled(crm, monkeypatch):
         inv2_id = inv2.id
         db.flush()
         db.add(PaymentCheckout(id="r9-checkout-2", order_id=o["id"], invoice_id=inv2_id,
-            request_key="r9-request-2", shop_id="shop-yk", request_payload={}, external_id="yk-pay-2"))
+            request_key="r9-request-2", shop_id="123458", request_payload={}, external_id="yk-pay-2"))
     verified.update(id="yk-pay-2", status="canceled", paid=False,
                     amount={"value": "50.00", "currency": "RUB"}, metadata={"invoice_id": inv2_id})
     canceled = crm.client.post(
@@ -373,7 +375,7 @@ def test_payment_providers_expose_fail_and_webhook(crm):
             "ROBOKASSA_TEST": "1",
             "ROBOKASSA_TEST_PASSWORD1": "a" * 12,
             "ROBOKASSA_TEST_PASSWORD2": "b" * 12,
-            "YOOKASSA_SHOP_ID": "s",
+            "YOOKASSA_SHOP_ID": "123456",
             "YOOKASSA_SECRET_KEY": "k",
         }
     )

@@ -19,7 +19,7 @@ pytest_plugins = ("test_operational", "test_crm")
 ])
 def test_only_verified_live_success_changes_money(crm, monkeypatch, tmp_path, state, enabled, test_mode, expected):
     monkeypatch.setenv("CRM_PAYMENT_SECRETS_PATH", str(tmp_path / "payment.env"))
-    payment_vault.apply_updates({"YOOKASSA_SHOP_ID": "shop", "YOOKASSA_SECRET_KEY": "secret",
+    payment_vault.apply_updates({"YOOKASSA_SHOP_ID": "123460", "YOOKASSA_SECRET_KEY": "secret",
                                  "YOOKASSA_WEBHOOK_SECRET": "", "YOOKASSA_ENABLED": enabled})
     purchase = order(crm, person=contact(crm, name="Verified buyer"), item=product(crm, amount=20000))
     with crm.db.begin() as db:
@@ -27,7 +27,7 @@ def test_only_verified_live_success_changes_money(crm, monkeypatch, tmp_path, st
                        amount_minor=20000, test=test_mode, state="pending"))
         db.flush()
         db.add(PaymentCheckout(id="checkout", order_id=purchase["id"], invoice_id="verified-invoice",
-                              request_key="verified-request", shop_id="shop", request_payload={}, external_id="verified-payment"))
+                              request_key="verified-request", shop_id="123460", request_payload={}, external_id="verified-payment"))
     async def verify(payment_id):
         return {"id": payment_id, "status": state, "paid": state == "succeeded", "test": test_mode,
                 "amount": {"value": "200.00", "currency": "RUB"},

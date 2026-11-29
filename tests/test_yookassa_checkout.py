@@ -29,6 +29,8 @@ def provider(crm, monkeypatch, tmp_path):
         calls.append(request)
         if request.url.path == "/v3/me":
             return httpx.Response(200, json={"account_id": "123", "test": state["test"], "status": "enabled"})
+        if request.url.path == '/v3/payments' and request.method=='GET':
+            return httpx.Response(200,json={'type':'list','items':[]})
         if request.method == "POST":
             key = request.headers["idempotence-key"]
             data = json.loads(request.content)
@@ -72,6 +74,24 @@ def test_ping_contacts_provider_without_creating_money(crm, provider):
     assert response.json()["ready"] is True
     assert all(call.method == "GET" for call in provider[0])
     assert "secret_test_key" not in response.text
+
+def test_connection_history_records_success_and_controlled_failure(crm,provider,monkeypatch):
+    assert crm.client.post('/api/crm/payment-providers/yookassa/test-ping').status_code==200
+    from fastapi import HTTPException
+    async def refused():raise HTTPException(503,'ЮKassa не приняла Shop ID или секретный ключ')
+    monkeypatch.setattr(yookassa,'shop_settings',refused)
+    assert crm.client.post('/api/crm/payment-providers/yookassa/test-ping').status_code==503
+    r=crm.client.get('/api/crm/payment-providers/yookassa/check-history');assert r.status_code==200
+    checks=r.json()['items'];assert len(checks)==2 and {c['ok'] for c in checks}=={True,False}
+    assert 'secret_test_key' not in r.text and 'Authorization' not in r.text
+    assert all(call.method=='GET' for call in provider[0])
+
+@pytest.mark.parametrize('field,value',[('shop_id','AgentID: 520506'),('shop_id','١٢٣'),('secret_key','test_кириллица'),('secret_key','test_abc def'),('secret_key',r'test\_example')])
+def test_malformed_credentials_rejected_before_vault_change(crm,provider,field,value):
+    before=payment_vault.secrets_path().read_bytes()
+    r=crm.client.put('/api/crm/payment-providers/credentials',json={'provider':'yookassa','fields':{field:value}})
+    assert r.status_code==422 and value not in r.text
+    assert payment_vault.secrets_path().read_bytes()==before
 
 
 def test_checkout_receipt_and_double_click_reuse_durable_intent(crm, provider):
@@ -205,6 +225,18 @@ def test_provider_auth_error_never_echoes_provider_body(crm, provider, monkeypat
     r = crm.client.post('/api/crm/payment-providers/yookassa/test-ping')
     assert r.status_code == 503
     assert 'secret_test_key' not in r.text and 'private error' not in r.text
+
+def test_gateway_settings_alone_do_not_pass_payment_acceptance_check(crm,provider,monkeypatch):
+    from httpx._client import AsyncClient
+    paths=[]
+    def respond(request):
+        paths.append(request.url.path)
+        return httpx.Response(200,json={'account_id':'123','test':True,'status':'enabled'}) if request.url.path=='/v3/me' else httpx.Response(403,json={'description':'private provider response'})
+    monkeypatch.setattr(httpx,'AsyncClient',lambda **kw:AsyncClient(transport=httpx.MockTransport(respond),**kw))
+    r=crm.client.post('/api/crm/payment-providers/yookassa/test-ping')
+    assert r.status_code==503 and paths==['/v3/me','/v3/payments']
+    history=crm.client.get('/api/crm/payment-providers/yookassa/check-history').json()['items']
+    assert history[0]['ok'] is False and 'private provider response' not in str(history)
 
 
 def test_vault_rejects_multiline_values_atomically(crm, provider):

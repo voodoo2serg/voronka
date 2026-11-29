@@ -14,7 +14,7 @@ from app import staff_alerts
 from app.crm_deps import Body, Session, crm_actor, encode, must, staff_owner
 from app.crm_models import Invoice, Order, StaffAlertRule
 from app.crm_service import audit, project_access, uid
-from app.db import now
+from app.db import now, Event
 
 router = APIRouter()
 
@@ -238,8 +238,24 @@ async def test_ping(provider: str, admin=Depends(crm_actor)):
             "note": "Ping = наличие credentials for current mode; live gate unchanged (sandbox until Q11 flip).",
         }
     if provider == "yookassa":
-        from app.yookassa import shop_settings
-        settings = await shop_settings()
+        from app.yookassa import shop_settings, payment_acceptance_probe
+        try:
+            settings = await shop_settings()
+            await payment_acceptance_probe()
+        except HTTPException as exc:
+            # Persist controlled messages only: provider bodies/credentials never enter audit.
+            safe = str(exc.detail) if exc.detail in {
+                "Введите Shop ID и секретный ключ ЮKassa в разделе «Платежи»",
+                "ЮKassa не приняла Shop ID или секретный ключ",
+                "ЮKassa вернула неожиданные настройки магазина",
+                "ЮKassa недоступна или отклонила запрос; повторите проверку",
+                "ЮKassa не подтвердила доступ к API приёма платежей",
+            } else "Проверка подключения не завершена"
+            with Session.begin() as db:
+                audit(db,admin,'payment_connection.checked',provider=provider,ok=False,http_status=exc.status_code,note=safe)
+            raise
+        with Session.begin() as db:
+            audit(db,admin,'payment_connection.checked',provider=provider,ok=True,test=settings['test'],payments_enabled=settings['payments_enabled'],note='Shop ID и ключ приняты; платёж не создавался')
         st = portals.yookassa_skeleton()
         return {
             "ok": True,
@@ -252,6 +268,15 @@ async def test_ping(provider: str, admin=Depends(crm_actor)):
             "note": "Shop ID и ключ проверены запросом к ЮKassa. Платёж не создавался.",
         }
     raise HTTPException(404, "Неизвестный провайдер")
+
+
+@router.get('/payment-providers/yookassa/check-history')
+def yookassa_check_history(admin=Depends(crm_actor)):
+    staff_owner(admin)
+    with Session() as db:
+        rows=db.scalars(select(Event).where(Event.kind=='crm.payment_connection.checked').order_by(Event.created_at.desc(),Event.id.desc()).limit(20))
+        keys={'ok','test','payments_enabled','http_status','note'}
+        return {'items':[{'id':r.id,'at':r.created_at,**{k:v for k,v in (r.payload or {}).items() if k in keys}} for r in rows if (r.payload or {}).get('provider')=='yookassa']}
 
 
 @router.get("/staff-alert-rules")

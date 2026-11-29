@@ -255,6 +255,7 @@ def test_migration_0004_matches_models_and_downgrades(crm):
     if bind.dialect.name!='sqlite': pytest.skip('Uses isolated SQLite metadata, PG upgrade tested in CI')
     # Tables/columns added after 0004 are covered by later migration tests.
     later={
+        'crm_inbox_tickets','crm_inbox_messages','crm_inbox_reads','crm_inbox_preferences','crm_inbox_configuration','crm_inbox_commands',
         'crm_catalog_revisions','crm_catalog_publications','crm_catalog_payment_links','crm_catalog_acceptances','crm_catalog_actions',
         'crm_outreach_batches','crm_outreach_recipients',
         'crm_provider_events','crm_entitlement_jobs','crm_integration_outbox','crm_integration_inbox','crm_ai_rules',
