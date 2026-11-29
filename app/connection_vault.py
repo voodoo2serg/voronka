@@ -42,7 +42,7 @@ META_FIELDS: dict[str, frozenset[str]] = {
     "max_bot": frozenset({"bot_username"}),
     "email_smtp": frozenset({"from_address", "smtp_host", "smtp_user", "smtp_port"}),
     "robokassa": frozenset({"shop_id", "login", "test_mode", "hash", "receipt_tax", "receipt_sno"}),
-    "yookassa": frozenset({"shop_id", "enabled", "receipt_mode", "vat_code", "return_url"}),
+    "yookassa": frozenset({"shop_id", "enabled", "receipt_mode", "vat_code", "return_url", "purpose"}),
 }
 
 TYPE_LABELS_RU = {
@@ -320,6 +320,12 @@ def dual_write_payment(
             elif src in secrets:
                 updates[env_key] = secrets[src]
     elif row.type == "yookassa":
+        if meta.get("purpose") == "payouts":
+            return
+        # Adding another saved merchant must not silently replace the current one.
+        current_shop=os.getenv("YOOKASSA_SHOP_ID","")
+        if current_shop and meta.get("shop_id") and str(meta["shop_id"])!=current_shop:
+            return
         for field in ("receipt_mode", "vat_code", "return_url"):
             env_key = "YOOKASSA_" + field.upper()
             if field in (clear_meta or []):
@@ -354,6 +360,7 @@ def upsert_from_payment_credentials(
     clear_secrets: list[str] | None = None,
     clear_meta: list[str] | None = None,
     actor_id: int | None = None,
+    target_id: str | None = None,
 ) -> ConnectionVault | None:
     """Payments UI → Connection Vault row (same project); honors explicit clears."""
     if provider not in {"robokassa", "yookassa"}:
@@ -369,6 +376,19 @@ def upsert_from_payment_credentials(
     )
     row = existing[0] if existing else None
     clean_meta = sanitize_meta(provider, meta)
+    if provider == "yookassa":
+        from app.yookassa_connections import pair
+        shop=os.getenv("YOOKASSA_SHOP_ID","")
+        secret=os.getenv("YOOKASSA_SECRET_KEY","")
+        row=next((r for r in existing if r.id==target_id),None) if target_id else next(
+            (r for r in existing if (r.meta or {}).get("purpose","acceptance")!="payouts" and pair(r)==(shop,secret)),None)
+        clean_meta={**clean_meta,"purpose":"acceptance"}
+        if shop:clean_meta["shop_id"]=shop
+        if not row:
+            secrets={**secrets,**({"secret_key":secret} if secret else {})}
+            for field in ("receipt_mode","vat_code","return_url"):
+                value=os.getenv("YOOKASSA_"+field.upper(),"")
+                if value and field not in clean_meta:clean_meta[field]=value
     clear_sec = [k for k in (clear_secrets or []) if k in SECRET_FIELDS.get(provider, frozenset())]
     clear_m = [k for k in (clear_meta or []) if k in META_FIELDS.get(provider, frozenset())]
     if row:

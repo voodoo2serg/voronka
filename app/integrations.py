@@ -837,6 +837,15 @@ def deliver_one(db, row: IntegrationOutbox) -> bool:
             row.state = "sent"
             row.last_error = ""
             return True
+        # A purchase may precede the first Keycloak/LMS login. Keep that enrollment
+        # retryable until SSO creates the real learner, instead of dead-lettering it.
+        if row.destination == DEST_LMS and row.kind == "enrollment.desired" and response.status_code == 422:
+            try:
+                detail=response.json().get("detail","")
+            except (ValueError,AttributeError):
+                detail=""
+            if isinstance(detail,str) and detail.startswith("keycloak_sub required until an existing learner"):
+                return _defer_delivery(row,"learner_registration_required",seconds=60)
         if response.status_code in {408, 429} or response.status_code >= 500:
             raise RuntimeError(f"http_{response.status_code}")
         row.state = "dead"
