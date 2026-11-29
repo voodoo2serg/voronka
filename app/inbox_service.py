@@ -11,7 +11,7 @@ from app.inbox_models import WorkTicket,TicketMessage,TicketRead,TicketConfigura
 
 COLUMNS=[{'id':'new','name':'Новые'},{'id':'reply','name':'Нужен ответ'},{'id':'working','name':'В работе'},{'id':'waiting','name':'Ждём человека'},{'id':'done','name':'Завершено'}]
 DEFAULT_CONFIG={'columns':COLUMNS,'colors':{'communication':'#A34B39','technical':'#8A9B80'},'reopen_on_inbound':True,'default_owner':None}
-TECH_KINDS={'diagnostic.completed':'Заполнена анкета','diagnostic.contact_verified':'Подтверждён контакт анкеты','deal.paid':'Поступила оплата','access.granted':'Открыт доступ','access.revoked':'Отозван доступ','learning.completed':'Завершено обучение','learning.progress':'Обновлён прогресс','order.catalog_accepted':'Подтверждены условия услуги'}
+TECH_KINDS={'certificate.issued':'Выдан сертификат','certificate.delivery':'Доставка сертификата','diagnostic.completed':'Заполнена анкета','diagnostic.contact_verified':'Подтверждён контакт анкеты','deal.paid':'Поступила оплата','access.granted':'Открыт доступ','access.revoked':'Отозван доступ','learning.completed':'Завершено обучение','learning.progress':'Обновлён прогресс','order.catalog_accepted':'Подтверждены условия услуги'}
 EVENT_KINDS=('message.received','message.sent','message.failed','message.unknown','manager.message_queued')
 def enabled():return os.getenv('INBOX_BOARD_ENABLED','0')=='1'
 def require_enabled():

@@ -1758,6 +1758,7 @@ export default function Workspace() {
                                 {me.role === 'owner' && (
                                   <>
                                     <button onClick={() => paymentForm(o)}>Учесть оплату</button>
+                                    <button onClick={()=>{if(window.confirm('Повторно отправить сервисное письмо по этому оплаченному заказу?'))void act(async()=>{const r=await api('/orders/'+o.id+'/payment-invitation','POST',{request_key:crypto.randomUUID()});setNotice(r.note)})}}>Повторить приглашение после оплаты</button>
                                     <button onClick={() => paymentForm(o, true)}>Возврат</button>
                                     <button onClick={() => grantForm(o)}>Право доступа</button>
                                     <button
