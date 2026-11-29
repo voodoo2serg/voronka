@@ -12,7 +12,7 @@ from app import payment_vault, person_graph, ledger
 from app.crm_models import Invoice, Order, PaymentCheckout, Profile
 from app.crm_service import balance, uid
 from app.db import now
-from app.yookassa_verification import amount_minor
+from app.yookassa_verification import amount_minor as verified_amount_minor
 
 API = "https://api.yookassa.ru/v3"
 
@@ -80,7 +80,7 @@ def confirmed_url(value):
     return value
 
 
-async def checkout(Session, order_id, request_key):
+async def checkout(Session, order_id, request_key, *, amount_minor=None, part_index=None):
     auth = credentials()
     if os.getenv("YOOKASSA_ENABLED", "0") != "1":
         raise HTTPException(503, "Создание платежей ЮKassa выключено в разделе «Платежи»")
@@ -96,6 +96,17 @@ async def checkout(Session, order_id, request_key):
         outstanding = balance(db, order)["balance_minor"]
         if outstanding <= 0:
             raise HTTPException(409, "Заказ уже оплачен")
+        amount = outstanding if amount_minor is None else amount_minor
+        if isinstance(amount,bool) or not isinstance(amount,int) or amount<=0 or amount>outstanding:
+            raise HTTPException(422,'Неверная сумма платежа')
+        contract=(order.snapshot or {}).get('catalog')
+        if contract:
+            from app.catalog import next_part
+            index,due=next_part(db,order)
+            if amount_minor is None:
+                amount=due;part_index=index
+            if amount!=due or part_index!=index:raise HTTPException(409,'Платёж не совпадает с текущей частью графика')
+            fiscal=contract['service']['receipt_mode'];vat=str(contract['service']['vat_code'])
         profile = db.get(Profile, order.profile_id)
         if not order.person_id:
             order.person_id = person_graph.ensure_person_for_profile(db, profile).id
@@ -109,7 +120,7 @@ async def checkout(Session, order_id, request_key):
             ).order_by(PaymentCheckout.created_at.desc()))
         if attempt:
             invoice = db.get(Invoice, attempt.invoice_id)
-            if attempt.shop_id != auth[0] or invoice.test is not shop["test"] or invoice.amount_minor != outstanding:
+            if attempt.shop_id != auth[0] or invoice.test is not shop["test"] or invoice.amount_minor != amount:
                 raise HTTPException(409, "У заказа уже есть платёж с другими параметрами; проверьте его перед повтором")
             if attempt.state not in {"creating", "pending", "waiting_for_capture"}:
                 raise HTTPException(409, "Попытка оплаты завершена; создайте новую ссылку")
@@ -121,10 +132,10 @@ async def checkout(Session, order_id, request_key):
             if (order.snapshot or {}).get("currency", "RUB") != "RUB":
                 raise HTTPException(422, "ЮKassa подключена только для оплаты в рублях")
             invoice = Invoice(id=uid(), order_id=order_id, number="yk" + secrets.token_hex(7),
-                              amount_minor=outstanding, test=shop["test"])
+                              amount_minor=amount, test=shop["test"])
             db.add(invoice)
             db.flush()
-            value = f"{outstanding // 100}.{outstanding % 100:02d}"
+            value = f"{amount // 100}.{amount % 100:02d}"
             description = str((order.snapshot or {}).get("name") or "Оплата заказа")[:128]
             payload = {"amount": {"value": value, "currency": "RUB"}, "capture": True,
                        "confirmation": {"type": "redirect", "return_url": return_url()},
@@ -134,7 +145,7 @@ async def checkout(Session, order_id, request_key):
                     raise HTTPException(422, "Для чека укажите email покупателя в карточке клиента")
                 payload["receipt"] = {"customer": {"email": profile.email}, "items": [{
                     "description": description, "quantity": "1.000", "amount": payload["amount"],
-                    "vat_code": int(vat), "payment_mode": "full_prepayment", "payment_subject": "service"}]}
+                    "vat_code": int(vat), "payment_mode": "full_prepayment" if amount==order.total_minor else "partial_prepayment", "payment_subject": "service"}]}
             attempt = PaymentCheckout(id=uid(), order_id=order_id, invoice_id=invoice.id,
                                       request_key=request_key, shop_id=auth[0], request_payload=payload)
             db.add(attempt)
@@ -144,7 +155,7 @@ async def checkout(Session, order_id, request_key):
     # The immutable payload and idempotence key survive timeouts, retries and restarts.
     payment = await provider_request("POST", "/payments", auth=auth, payload=payload, request_key=attempt_id)
     if (payment.get("recipient", {}).get("account_id") != auth[0] or payment.get("test") is not test
-            or amount_minor(payment) != outstanding or payment.get("metadata", {}).get("invoice_id") != invoice_id
+            or verified_amount_minor(payment) != amount or payment.get("metadata", {}).get("invoice_id") != invoice_id
             or not isinstance(payment.get("id"), str) or not payment["id"]):
         raise HTTPException(502, "Параметры платежа ЮKassa не совпадают с заказом")
     url = confirmed_url((payment.get("confirmation") or {}).get("confirmation_url"))

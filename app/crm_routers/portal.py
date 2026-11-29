@@ -355,6 +355,10 @@ async def yookassa_webhook(request: Request):
     if not isinstance(payload, dict):
         raise HTTPException(400, "Invalid notification")
     event_type = str(payload.get("event") or "")
+    if event_type=='refund.succeeded':
+        from app.catalog_finance import receive_refund
+        obj=payload.get('object') if isinstance(payload.get('object'),dict) else {}
+        return await receive_refund(Session,str(obj.get('id') or ''))
     if event_type not in {"payment.succeeded", "payment.canceled", "payment.waiting_for_capture"}:
         return {"ok": True, "ignored": "unsupported_event"}
     obj = payload.get("object") if isinstance(payload.get("object"), dict) else {}
@@ -442,11 +446,20 @@ async def yookassa_webhook(request: Request):
                 db.flush()
                 if order_row:
                     ledger.allocate_payment(db, payment, order_row)
+                    contract=(order_row.snapshot or {}).get('catalog')
+                    if contract:
+                        from app.catalog_models import CatalogAction
+                        mode=contract['service']['receipt_mode']
+                        registration=obj.get('receipt_registration')
+                        db.add(CatalogAction(id=uid(),order_id=order_row.id,kind='payment_receipt',request_key='payment-receipt:'+external_id,
+                            external_id=external_id,payload={'payment_id':external_id,'amount_minor':amount_minor},actor_id=0,
+                            state=({'succeeded':'succeeded','canceled':'failed'}.get(registration,'pending') if mode=='provider' else 'needs_manual'),
+                            evidence={'source':'provider' if mode=='provider' else 'operator_required','receipt_registration':registration or 'unknown'}))
                     # A course right is created only AFTER verified live payment, never at checkout.
                     from app.crm_models import AccessGrant
                     snapshot = order_row.snapshot or {}
                     course_id = (snapshot.get("config") or {}).get("course_id")
-                    if (snapshot.get("source") == "solo_pr_checkout" and isinstance(course_id, str)
+                    if (snapshot.get("source") in {"solo_pr_checkout","service_catalog"} and isinstance(course_id, str)
                             and course_id.strip() and balance(db, order_row)["fully_paid"]):
                         if not db.scalar(select(AccessGrant).where(AccessGrant.order_id == order_row.id,
                                 AccessGrant.resource == course_id, AccessGrant.capability == "course.view")):

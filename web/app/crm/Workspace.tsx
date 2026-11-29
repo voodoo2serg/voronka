@@ -16,6 +16,7 @@ import { InboxSection } from './sections/InboxSection';
 import { ConnectionsVaultSection } from './sections/ConnectionsVaultSection';
 import { MediaLibrarySection } from './sections/MediaLibrarySection';
 import { PaymentsSection } from './sections/PaymentsSection';
+import { PriceListSection } from './sections/PriceListSection';
 import { ProjectCoursesPanel } from './sections/ProjectCoursesPanel';
 import { ProjectSalesDashboard } from './sections/ProjectSalesDashboard';
 import { ProjectsBoardSection } from './sections/ProjectsBoardSection';
@@ -1019,11 +1020,6 @@ export default function Workspace() {
                 + Сделка
               </button>
             )}
-            {section === 'products' && me.role === 'owner' && (
-              <button className="primary" disabled={!pid} onClick={() => productForm()}>
-                + Продукт
-              </button>
-            )}
             {section === 'tasks' && (
               <button className="primary" disabled={!pid || !contacts.length} onClick={() => taskForm()}>
                 + Работа
@@ -1636,81 +1632,7 @@ export default function Workspace() {
                   </footer>
                 </>
               )}
-              {section === 'products' && (
-                <>
-                  <div className="toolbar">
-                    <span className="muted">Стоимость можно согласовать отдельно для каждого предложения.</span>
-                    <span className="spacer" />
-                    {me.role === 'owner' && (
-                      <button
-                        onClick={() =>
-                          void act(async () => {
-                            await api(`/projects/${pid}/catalog-template`, 'POST');
-                            await load();
-                          })
-                        }
-                      >
-                        Добавить направления Соло-PR
-                      </button>
-                    )}
-                  </div>
-                  <div className="product-grid">
-                    {products.map((p) => {
-                      const courseId =
-                        (typeof p.course_id === 'string' && p.course_id.trim()) ||
-                        (p.config && typeof p.config === 'object' && typeof p.config.course_id === 'string'
-                          ? p.config.course_id.trim()
-                          : '');
-                      const courseProjects = Array.isArray(p.course_projects)
-                        ? (p.course_projects as Row[])
-                        : [];
-                      const otherNames = courseProjects
-                        .filter((x) => String(x.project_id) !== pid)
-                        .map((x) => String(x.project_name || ''))
-                        .filter(Boolean);
-                      const ownProjectName =
-                        courseProjects.find((x) => String(x.project_id) === pid)?.project_name ||
-                        dashboard?.name ||
-                        me.projects?.find((pr: Row) => pr.id === pid)?.name ||
-                        '';
-                      return (
-                      <article className="panel product-card" key={p.id} data-crm-r11="product-course">
-                        <div className="row">
-                          <span className="tag">{me.product_kinds[p.kind]}</span>
-                          <span className={p.active ? 'badge good' : 'badge'}>{p.active ? 'Активен' : 'Черновик'}</span>
-                        </div>
-                        <h2>{p.name}</h2>
-                        <p className="muted">{p.description || 'Описание пока не добавлено'}</p>
-                        {courseId ? (
-                          <>
-                            <p className="fine">
-                              Курс LMS: <code>{courseId}</code>
-                            </p>
-                            {ownProjectName ? (
-                              <p className="fine">
-                                Проект: <b>{String(ownProjectName)}</b>
-                              </p>
-                            ) : null}
-                            {otherNames.length > 0 ? (
-                              <p className="fine muted">Также в проектах: {otherNames.join(', ')}</p>
-                            ) : null}
-                          </>
-                        ) : (
-                          <p className="fine muted">Курс LMS не привязан</p>
-                        )}
-                        <div className="row">
-                          <strong>{money(p.price_minor)}</strong>
-                          <button disabled={me.role !== 'owner'} onClick={() => productForm(p)}>
-                            Изменить
-                          </button>
-                        </div>
-                      </article>
-                      );
-                    })}
-                  </div>
-                  {!products.length && <div className="empty">Создайте продукт или добавьте шаблоны направлений. Цены не заполняются вымышленными значениями.</div>}
-                </>
-              )}
+              {section === 'products' && <><PriceListSection api={api} pid={pid} isOwner={me.role==='owner'} profiles={contacts}/><details className="panel"><summary>Привязки прежних продуктов к курсам и проектам</summary>{products.map(p=>{const linked:Row[]=Array.isArray(p.course_projects)?p.course_projects:[];return <article key={p.id}><b>{p.name}</b><p>Проект: {linked.find(x=>String(x.project_id)===pid)?.project_name||dashboard?.name}</p>{linked.filter(x=>String(x.project_id)!==pid).length>0&&<p>Также в проектах: {linked.filter(x=>String(x.project_id)!==pid).map(x=>x.project_name).join(', ')}</p>}<p>Курс LMS: {p.config?.course_id||'не привязан'}</p></article>})}</details></>}
               {section === 'tasks' && (
                 <section className="panel table-scroll">
                   <table>

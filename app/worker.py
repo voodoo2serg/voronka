@@ -214,6 +214,7 @@ def main():
         if not lock.execute(text("SELECT pg_try_advisory_lock(730191)")).scalar():
             raise SystemExit("Another worker is already running")
         lock.commit()
+    catalogue_poll_at = 0
     while True:
         if lock is not None:
             # Exit on a lost DB session: its advisory lock may have been released.
@@ -226,6 +227,11 @@ def main():
             did_work = outgoing() or did_work
             did_work = timers() or did_work
             did_work = integrations_tick() or did_work
+            if time.time() - catalogue_poll_at >= 30:
+                import asyncio
+                from app.catalog_finance import poll
+                asyncio.run(poll(Session))
+                catalogue_poll_at = time.time()
             time.sleep(0.05 if did_work else 0.5)
         except Exception as error:
             print("worker_error", type(error).__name__, flush=True)
