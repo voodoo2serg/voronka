@@ -94,3 +94,17 @@ def test_paid_catalog_course_has_grants_before_login_but_no_unpaid_access(crm,mo
         assert {g.capability for g in grants}=={'course.view','certificate.issue'}
         assert all(g.min_paid_percent==100 for g in grants)
         assert not list(db.scalars(select(IntegrationOutbox).where(IntegrationOutbox.kind.in_(['enrollment.desired','access.granted']))))
+
+
+def test_completion_only_marks_identified_course_and_missing_marker_marks_none(crm):
+    from app.crm_routers.integrations import CompletionBody,_apply_lms_learning_event
+    first=setup_course(crm,complete=False)
+    with crm.db() as db:pid=db.get(Order,first['id']).profile_id
+    second=order(crm,person={'id':pid},item=product(crm,kind='course',config={'course_id':'course-B'}),request_key='second-course-order')
+    missing=_apply_lms_learning_event(CompletionBody(event_id='missing-course-event',voronka_profile_id=pid,completed=True))
+    assert missing['orders_updated']==[]
+    result=_apply_lms_learning_event(CompletionBody(event_id='completed-course-A',voronka_profile_id=pid,resource='course-A',completed=True))
+    assert result['orders_updated']==[first['id']]
+    with crm.db() as db:
+        assert db.get(Order,first['id']).academic_complete
+        assert not db.get(Order,second['id']).academic_complete

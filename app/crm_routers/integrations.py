@@ -723,15 +723,13 @@ def _apply_lms_learning_event(body: CompletionBody) -> dict[str, Any]:
             for order in orders:
                 snap = order.snapshot or {}
                 order_markers = {
-                    snap.get("name", ""),
                     order.product_id,
-                    snap.get("kind", ""),
                     snap.get("course_id", ""),
                     (snap.get("config") or {}).get("course_id", "")
                     if isinstance(snap.get("config"), dict)
                     else "",
                 }
-                if markers and markers.isdisjoint({m for m in order_markers if m}):
+                if not markers or markers.isdisjoint({m for m in order_markers if m}):
                     continue
                 order.academic_complete = True
                 from app.course_launch import ensure_certificate_grant
