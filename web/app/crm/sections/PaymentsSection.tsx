@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { ApiFn, Row } from '../types';
 import { money } from '../utils';
+import YooKassaConnections from './YooKassaConnections';
 
 export function PaymentsSection({
   data,
@@ -97,6 +98,8 @@ export function PaymentsSection({
   }
 
   return (
+    <>
+    {isOwner&&pid&&<YooKassaConnections api={api} pid={pid}/>}
     <div className="two-column">
       <section className="panel" style={{ gridColumn: '1 / -1' }}>
         <p className="fine">
@@ -461,5 +464,6 @@ export function PaymentsSection({
         )}
       </div>
     </div>
+    </>
   );
 }

@@ -179,6 +179,10 @@ def save_credentials(body: ProviderCredentials, admin=Depends(crm_actor)):
     with Session.begin() as db:
         if body.project_id:
             project_access(db, admin, body.project_id)
+        previous_connection=None
+        if body.provider=='yookassa':
+            from app.yookassa_connections import capture_current
+            previous_connection=capture_current(db,body.project_id,admin.telegram_id)
         try:
             present = payment_vault.apply_updates(updates)
         except ValueError as exc:
@@ -194,6 +198,7 @@ def save_credentials(body: ProviderCredentials, admin=Depends(crm_actor)):
                 clear_secrets=clear_secrets,
                 clear_meta=clear_meta,
                 actor_id=admin.telegram_id,
+                target_id=previous_connection.id if previous_connection and (clear_secrets or clear_meta) else None,
             )
             vault_id = row.id if row else None
         audit(
