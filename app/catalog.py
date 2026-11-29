@@ -1,5 +1,5 @@
 """Versioned catalogue and contract snapshots; never infer price or marketing consent."""
-from datetime import timedelta, timezone
+from datetime import datetime,timedelta, timezone
 from decimal import Decimal
 import hashlib
 import json
@@ -41,12 +41,19 @@ class ServiceSpec(Strict):
     conditions: str = Field(default='', max_length=2000)
     site_course_id: str = Field(default='', max_length=100)
     lms_course_id: str = Field(default='', max_length=200)
+    starts_at: str = Field(default='', max_length=80)
+    onboarding_text: str = Field(default='', max_length=2000)
     vat_code: int | None = Field(default=None, ge=1, le=12)
     receipt_mode: Literal['provider','external','not_required'] | None = None
     payment_plan: list[Part] = Field(default_factory=lambda:[Part(percent=100,due_days=0,label='До начала оказания услуги')],max_length=12,min_length=1)
 
     @model_validator(mode='after')
     def valid(self):
+        if self.starts_at:
+            try:
+                start=datetime.fromisoformat(self.starts_at.replace('Z','+00:00'))
+                if start.tzinfo is None:raise ValueError()
+            except ValueError:raise ValueError('Начало курса: ISO-дата с часовым поясом, например 2026-12-01T19:00:00+03:00')
         if self.price_type in ('fixed','from','range') and self.price_minor <= 0:
             raise ValueError('Цена должна быть больше нуля; бесплатная услуга задаётся отдельно')
         if self.price_type in ('free','quote') and self.price_minor:
@@ -257,13 +264,18 @@ def order_from_offer(db,rev,pub,email,name,key,acceptance,link=None):
                 evidence='catalog:'+order.id+':'+acceptance['marketing_hash'])
     if link and link.recipient_email:link.order_id=order.id
     db.flush()
-    if order.total_minor==0 and rev.payload['price_type']=='free' and rev.payload['lms_course_id']:
+    if rev.payload['lms_course_id']:
         from app.crm_models import AccessGrant
         grant=db.scalar(select(AccessGrant).where(AccessGrant.order_id==order.id,AccessGrant.capability=='course.view'))
         if not grant:
             grant=AccessGrant(id=uid(),order_id=order.id,resource=rev.payload['lms_course_id'],capability='course.view',min_paid_percent=100)
             db.add(grant);db.flush()
-            integrations.enqueue_access_event(db,kind='access.granted',grant=grant,order=order,profile=profile,financial=balance(db,order))
+        if rev.payload['kind']=='course':
+            cert=db.scalar(select(AccessGrant).where(AccessGrant.order_id==order.id,AccessGrant.resource==rev.payload['lms_course_id'],AccessGrant.capability=='certificate.issue'))
+            if not cert:db.add(AccessGrant(id=uid(),order_id=order.id,resource=rev.payload['lms_course_id'],capability='certificate.issue',min_paid_percent=100))
+        financial=balance(db,order)
+        if financial['fully_paid']:
+            integrations.enqueue_access_event(db,kind='access.granted',grant=grant,order=order,profile=profile,financial=financial)
             integrations.enqueue_enrollment(db,grant=grant,order=order,profile=profile,revision=1)
     return order
 

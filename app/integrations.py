@@ -26,7 +26,7 @@ DEST_SIGNAL = "signal"
 
 KINDS_SOLO = {"deal.paid", "access.granted", "access.revoked"}
 KINDS_LMS = {"enrollment.desired", "enrollment.revoked"}
-KINDS_SIGNAL = {"course.access_granted"}
+KINDS_SIGNAL = {"course.access_granted", "payment.received"}
 
 LMS_SCHEMA_VERSION = "1"
 
@@ -211,6 +211,7 @@ def enqueue_event(
 def enqueue_deal_paid(db, *, payment_id: str, order, profile, financial: dict) -> None:
     event_id = f"deal.paid:{payment_id}"
     hints = _product_hints(order)
+    first_payment_fact = db.scalar(select(IntegrationOutbox.id).where(IntegrationOutbox.event_id==event_id)) is None
     enqueue_event(
         db,
         destination=DEST_SOLO,
@@ -237,6 +238,11 @@ def enqueue_deal_paid(db, *, payment_id: str, order, profile, financial: dict) -
             **hints,
         },
     )
+    # A payment receipt must not wait for account creation or LMS enrollment.
+    # Existing historical deal.paid rows do not produce a new wave of emails.
+    if first_payment_fact:
+        from app.course_launch import queue_payment_receipt
+        queue_payment_receipt(db,payment_id,order,profile,financial)
     # FUNC-M2: operator History shows sandbox/live pay as stage (idempotent with record_payment_interaction).
     record_payment_interaction(
         db,
@@ -790,15 +796,17 @@ def deliver_one(db, row: IntegrationOutbox) -> bool:
         row.updated_at = now()
         return True
     if row.destination == DEST_SIGNAL:
-        if not _confirm_enrollment(db, row):
+        if row.kind == "course.access_granted" and not _confirm_enrollment(db, row):
             return True
         # CE intake expects a slim event body (not dual solo/lms envelope).
         payload = {
             "event_id": row.event_id,
-            "event_type": "course.access_granted",
+            "event_type": "payment.received" if row.kind=="payment.received" else "course.access_granted",
             "email": (row.payload or {}).get("email") or "",
             "service": (row.payload or {}).get("service") or "",
         }
+        if row.kind=="payment.received":
+            payload.update({k:(row.payload or {}).get(k,"") for k in ('project_id','order_id','payment_amount','remaining_amount','course_start','next_steps')})
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
     else:
         payload = build_wire_payload(row)
@@ -826,7 +834,7 @@ def deliver_one(db, row: IntegrationOutbox) -> bool:
                     row.last_error = "signal_event_not_queued"
                     return True
                 from app.crm_models import AccessGrant, Order, Profile
-                grant = db.get(AccessGrant, row.payload.get("grant_id"))
+                grant = db.get(AccessGrant, row.payload["grant_id"]) if row.payload.get("grant_id") else None
                 if grant:
                     order = db.get(Order, grant.order_id)
                     if order:

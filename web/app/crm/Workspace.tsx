@@ -961,6 +961,7 @@ export default function Workspace() {
           </div>
           <div className="staff-chrome__actions" role="toolbar" aria-label="Действия">
             <div className="staff-chrome__platform" role="group" aria-label="Платформа">
+              <a href={'/crm/help/course-launch/#'+(({products:'products',payments:'payments',connections:'payments',campaigns:'links',activity:'monitor'} as Record<string,string>)[section]||'prepare')} target="_blank" rel="noreferrer" aria-label="Пошаговая помощь организатору">Курс: инструкция ↗</a>
               <SignalLauncher role={typeof me?.role === 'string' ? me.role : undefined} />
               <button
                 type="button"
@@ -1757,6 +1758,7 @@ export default function Workspace() {
                                 {me.role === 'owner' && (
                                   <>
                                     <button onClick={() => paymentForm(o)}>Учесть оплату</button>
+                                    <button onClick={()=>{if(window.confirm('Повторно отправить сервисное письмо по этому оплаченному заказу?'))void act(async()=>{const r=await api('/orders/'+o.id+'/payment-invitation','POST',{request_key:crypto.randomUUID()});setNotice(r.note)})}}>Повторить приглашение после оплаты</button>
                                     <button onClick={() => paymentForm(o, true)}>Возврат</button>
                                     <button onClick={() => grantForm(o)}>Право доступа</button>
                                     <button

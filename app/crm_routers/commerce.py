@@ -401,6 +401,9 @@ def academic(oid: str, body: AcademicBody, admin=Depends(crm_actor)):
     with Session.begin() as db:
         order = must(db.get(Order, oid)); project_access(db, admin, order.project_id)
         order.academic_complete = body.complete
+        if body.complete:
+            from app.course_launch import ensure_certificate_grant
+            ensure_certificate_grant(db,order)
         audit(db, admin, "academic.confirmed", order_id=oid, evidence=body.evidence, complete=body.complete)
     return {"ok": True}
 

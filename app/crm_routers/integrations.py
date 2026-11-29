@@ -723,18 +723,28 @@ def _apply_lms_learning_event(body: CompletionBody) -> dict[str, Any]:
             for order in orders:
                 snap = order.snapshot or {}
                 order_markers = {
-                    snap.get("name", ""),
                     order.product_id,
-                    snap.get("kind", ""),
                     snap.get("course_id", ""),
                     (snap.get("config") or {}).get("course_id", "")
                     if isinstance(snap.get("config"), dict)
                     else "",
                 }
-                if markers and markers.isdisjoint({m for m in order_markers if m}):
-                    if snap.get("kind") != "course":
+                from app.crm_models import AccessGrant
+                order_markers.update(db.scalars(select(AccessGrant.resource).where(
+                    AccessGrant.order_id==order.id,AccessGrant.capability.in_(["course.view","course.enter"]))))
+                if not markers:
+                    continue
+                if markers.isdisjoint({m for m in order_markers if m}):
+                    # Legacy integrations used a course title where modern events use IDs.
+                    # Allow that only for one unbound legacy order; never mark all courses.
+                    title=snap.get("name","")
+                    bound=bool(snap.get("course_id") or (snap.get("config") or {}).get("course_id"))
+                    same_titles=sum(1 for candidate in orders if (candidate.snapshot or {}).get("name")==title)
+                    if bound or not title or title not in markers or same_titles!=1:
                         continue
                 order.academic_complete = True
+                from app.course_launch import ensure_certificate_grant
+                ensure_certificate_grant(db,order)
                 updated.append(order.id)
         from app.db import Admin
 
