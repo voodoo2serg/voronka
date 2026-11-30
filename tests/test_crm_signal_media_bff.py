@@ -134,11 +134,11 @@ def test_frontend_media_library_markers():
     assert "['media', 'Медиатека']" in constants
     ctor = (root / "web/app/crm/sections/ActionConstructorSection.tsx").read_text(encoding="utf-8")
     assert "Из медиатеки" in ctor
-    assert "Открыть в Signal" in ctor
+    assert "Открыть в Сообщения" in ctor
     assert "onOpenMediaLibrary" in ctor
     section = (root / "web/app/crm/sections/MediaLibrarySection.tsx").read_text(encoding="utf-8")
     assert "signal-media" in section
-    assert "Открыть в Signal" in section
+    assert "Открыть в Сообщения" in section
     ws = (root / "web/app/crm/Workspace.tsx").read_text(encoding="utf-8")
     assert "MediaLibrarySection" in ws
     assert "#media" in ws

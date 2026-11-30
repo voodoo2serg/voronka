@@ -167,17 +167,17 @@ export function MediaLibrarySection({
               target={returnNodeId ? undefined : '_blank'}
               rel="noopener noreferrer"
             >
-              Открыть в Signal
+              Открыть в Сообщения
             </a>
           </div>
         </div>
         <p className="fine">
-          Файлы и материалы текущего проекта (Signal SoR). Подключайте к шагам конструктора в CRM.
+          Файлы и материалы текущего проекта (Сообщения источник). Подключайте к шагам конструктора в Клиенты и продажи.
         </p>
         {!configured && (
           <p className="muted">
             BFF не настроен (SIGNAL_INTERNAL_MEDIA_*). Список и создание недоступны — используйте
-            «Открыть в Signal».
+            «Открыть в Сообщения».
           </p>
         )}
         <label>
@@ -193,7 +193,7 @@ export function MediaLibrarySection({
         </label>
         {items.length === 0 ? (
           <p className="muted" style={{ marginTop: 16 }}>
-            Пока пусто — создайте материал справа или в Signal.
+            Пока пусто — создайте материал справа или в Сообщения.
           </p>
         ) : (
           <ul className="constructor-list media-library-list">
@@ -277,7 +277,7 @@ export function MediaLibrarySection({
           </button>
         </div>
         <p className="fine" style={{ marginTop: 12 }}>
-          Привязка к Project <code>{pid.slice(0, 8)}…</code> обязательна (Signal CART-02).
+          Привязка к Project <code>{pid.slice(0, 8)}…</code> обязательна (Сообщения CART-02).
         </p>
       </section>
     </div>

@@ -1,0 +1,125 @@
+{
+  "source": {
+    "url": "https://solo-pr.ru/offer",
+    "sha256": "f152f6d2126c247b6d963a7d9889a7b690cf3dabdbcefc94fd84bbbd9f344089",
+    "captured_at": "2026-11-30",
+    "approval": "Уточнение владельца: документы 1990 рублей; четыре услуги и график флагмана согласованы 30.11.2026."
+  },
+  "items": [
+    {
+      "key": "ai-practice",
+      "service": {
+        "name": "Практикум «ИИ в PR: практическое применение»",
+        "kind": "course",
+        "price_type": "fixed",
+        "price_minor": 2900000,
+        "public": false,
+        "description": "",
+        "result": "",
+        "duration": "",
+        "unit": "услуга",
+        "conditions": "Условия и сроки заполняет организатор до публикации.",
+        "source_url": "https://solo-pr.ru/offer",
+        "source_sha256": "f152f6d2126c247b6d963a7d9889a7b690cf3dabdbcefc94fd84bbbd9f344089",
+        "source_date": "2026-11-30",
+        "payment_plan": [
+          {
+            "percent": 100,
+            "due_days": 0,
+            "label": "До начала оказания услуги"
+          }
+        ]
+      }
+    },
+    {
+      "key": "individual",
+      "service": {
+        "name": "Индивидуальное стратегическое сопровождение",
+        "kind": "mentoring",
+        "price_type": "fixed",
+        "price_minor": 30000000,
+        "public": false,
+        "description": "",
+        "result": "",
+        "duration": "",
+        "unit": "услуга",
+        "conditions": "Условия и сроки заполняет организатор до публикации.",
+        "source_url": "https://solo-pr.ru/offer",
+        "source_sha256": "f152f6d2126c247b6d963a7d9889a7b690cf3dabdbcefc94fd84bbbd9f344089",
+        "source_date": "2026-11-30",
+        "payment_plan": [
+          {
+            "percent": 100,
+            "due_days": 0,
+            "label": "До начала оказания услуги"
+          }
+        ]
+      }
+    },
+    {
+      "key": "documents",
+      "service": {
+        "name": "Доступ к документам",
+        "kind": "archive",
+        "price_type": "fixed",
+        "price_minor": 199000,
+        "public": false,
+        "description": "",
+        "result": "",
+        "duration": "",
+        "unit": "услуга",
+        "conditions": "Условия и сроки заполняет организатор до публикации.",
+        "source_url": "https://solo-pr.ru/offer",
+        "source_sha256": "f152f6d2126c247b6d963a7d9889a7b690cf3dabdbcefc94fd84bbbd9f344089",
+        "source_date": "2026-11-30",
+        "payment_plan": [
+          {
+            "percent": 100,
+            "due_days": 0,
+            "label": "До начала оказания услуги"
+          }
+        ]
+      }
+    },
+    {
+      "key": "flagship",
+      "service": {
+        "name": "Флагман «Коммуникации за пределами PR»",
+        "kind": "course",
+        "price_type": "fixed",
+        "price_minor": 18000000,
+        "public": false,
+        "description": "",
+        "result": "",
+        "duration": "",
+        "unit": "услуга",
+        "conditions": "Условия и сроки заполняет организатор до публикации.",
+        "source_url": "https://solo-pr.ru/offer",
+        "source_sha256": "f152f6d2126c247b6d963a7d9889a7b690cf3dabdbcefc94fd84bbbd9f344089",
+        "source_date": "2026-11-30",
+        "payment_plan": [
+          {
+            "percent": 25,
+            "due_days": 0,
+            "label": "Платёж 1 — срок согласовать"
+          },
+          {
+            "percent": 25,
+            "due_days": 0,
+            "label": "Платёж 2 — срок согласовать"
+          },
+          {
+            "percent": 25,
+            "due_days": 0,
+            "label": "Платёж 3 — срок согласовать"
+          },
+          {
+            "percent": 25,
+            "due_days": 0,
+            "label": "Платёж 4 — срок согласовать"
+          }
+        ]
+      }
+    }
+  ]
+}

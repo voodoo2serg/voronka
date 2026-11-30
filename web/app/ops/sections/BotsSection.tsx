@@ -21,9 +21,9 @@ export function BotsSection({
         <div>
           <h1>Боты</h1>
           <p className="muted">
-            Connection + preflight. Activate webhook без Telegram WebApp. Курс-invite (@Solo_pr_bot): бот
+            Connection + preflight. Activate приём событий без Telegram WebApp. Курс-invite (@Solo_pr_bot): бот
             не шлёт cold-DM по @username — лид должен нажать /start (deep-link из заявки). Очередь pending
-            работает для любого ContactPoint, не только для админа.
+            работает для любого контакт, не только для админа.
           </p>
         </div>
         <button disabled={busy} onClick={onRefresh}>
@@ -58,7 +58,7 @@ export function BotsSection({
                 <th>Бот</th>
                 <th>Platform</th>
                 <th>Role</th>
-                <th>Webhook</th>
+                <th>приём событий</th>
                 <th>video_note</th>
                 <th>Last error</th>
                 <th></th>
@@ -111,7 +111,7 @@ export function BotsSection({
                     </td>
                     <td>
                       <button className="primary" disabled={busy || c.platform === 'email'} onClick={() => onActivate(c.id)}>
-                        Activate webhook
+                        Activate приём событий
                       </button>
                     </td>
                   </tr>

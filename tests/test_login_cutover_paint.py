@@ -136,9 +136,9 @@ def test_sales_runbook_panel_is_honest_no_live_flip():
     portals = (ROOT / "app" / "portals.py").read_text(encoding="utf-8")
     assert "mail live" in panel.lower() or "Q11" in panel or "production_mail" in panel
     assert "can_enable_live_from_ui" in portals or "can_enable_live_from_ui" in panel or "не включаются" in panel
-    assert "ROBOKASSA_LIVE_READY" in panel
+    assert "Платежи и письма" in panel
     assert "SIGNAL" in panel or "signal" in panel
-    assert "LMS" in panel
+    assert "Обучение" in panel
     # No UI control that flips live money.
     assert "setLiveReady" not in panel
     assert "ROBOKASSA_LIVE_READY=1" not in panel or "не выставляет" in panel

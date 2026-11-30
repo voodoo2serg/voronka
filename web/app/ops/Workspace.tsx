@@ -96,7 +96,7 @@ export default function Workspace() {
       try {
         const m = await api('/api/crm/me');
         if (m.role === 'manager') {
-          setError('Менеджеры работают в CRM. Ops — для owner/editor.');
+          setError('Менеджеры работают в Клиенты и продажи. Ops — для owner/editor.');
           setMe(null);
           return;
         }
@@ -165,7 +165,7 @@ export default function Workspace() {
         <div className="wordmark">
           <span className="brandmark small">В</span>
           <div>
-            Voronka<small>ops</small>
+            Автоматизация<small>ops</small>
           </div>
         </div>
         {portalLinks.length > 0 && (
@@ -219,7 +219,7 @@ export default function Workspace() {
         </nav>
         <div className="sidebar-bottom">
           <a href={crmHref()} target="_blank" rel="noreferrer">
-            Открыть CRM ↗
+            Открыть Клиенты и продажи ↗
           </a>
           <a href={miniAppHref()} target="_blank" rel="noreferrer">
             Mini App (Telegram) ↗
@@ -276,7 +276,7 @@ export default function Workspace() {
               onActivate={(id) =>
                 void act(async () => {
                   await api(`/api/connections/${id}/activate`, 'POST');
-                  setNotice('Webhook activate запрошен');
+                  setNotice('приём событий activate запрошен');
                   await load();
                 })
               }

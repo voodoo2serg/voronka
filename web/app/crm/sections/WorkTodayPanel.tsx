@@ -35,7 +35,7 @@ export function WorkTodayPanel({ data, busy, onOpenPerson, onRefresh }: Props) {
         {data?.base_chain
           ? `Базовая цепочка проекта: «${String((data.base_chain as Row).name || 'цепочка')}» (конструктор). Статусы ниже — операторский контур; SoR шагов = сохранённая цепочка, не фиксированный шаблон.`
           : 'Пока нет базовой цепочки проекта — задайте её в Конструкторе (Сохранить). Операционный контур: лид → касание → оплата → доступ → курс → письмо.'}{' '}
-        Deep-link в Person / SIGNAL / LMS, когда данные есть. Live-деньги и production-маркетинг из UI не
+        Deep-link в клиент / Сообщения / Обучение, когда данные есть. Live-деньги и рабочий режим-маркетинг из UI не
         включаются.
       </p>
       {Array.isArray((data?.base_chain as Row | undefined)?.steps) &&
@@ -141,19 +141,19 @@ export function WorkTodayPanel({ data, busy, onOpenPerson, onRefresh }: Props) {
             </div>
             <div className="contour-links" aria-label="Deep-links">
               <button type="button" className="link" onClick={() => onOpenPerson(String(row.profile_id))}>
-                Person
+                клиент
               </button>
               {personLinks.hasPerson ? (
                 <>
                   <a href={personLinks.ce} target="_blank" rel="noreferrer">
-                    SIGNAL CE
+                    Сообщения CE
                   </a>
                   <a href={personLinks.sets} target="_blank" rel="noreferrer">
                     Набор
                   </a>
                 </>
               ) : (
-                <span className="fine">нет Person → SIGNAL</span>
+                <span className="fine">нет клиент → Сообщения</span>
               )}
               <a href={typeof links.lms === 'string' ? String(links.lms) : lmsOpenCourseHref()} target="_blank" rel="noreferrer">
                 Открыть курс
@@ -163,7 +163,7 @@ export function WorkTodayPanel({ data, busy, onOpenPerson, onRefresh }: Props) {
         );
       })}
       <p className="fine">
-        Q11=C: mail live / Robokassa sandbox — UI не выставляет <code>ROBOKASSA_LIVE_READY</code> и не включает mass
+        Q11=C: mail live / Robokassa тестовый режим — UI не выставляет <code>ROBOKASSA_LIVE_READY</code> и не включает mass
         marketing.
       </p>
     </section>

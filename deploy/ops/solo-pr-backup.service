@@ -1,0 +1,17 @@
+[Unit]
+Description=Encrypted scheduled backups selected by the platform owner
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/libexec/solo-pr-backup-agent.py
+User=root
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=50%
+MemoryMax=768M
+TimeoutStartSec=6h
+PrivateTmp=yes
+NoNewPrivileges=yes

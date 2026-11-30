@@ -366,7 +366,8 @@ def grant_access(oid: str, body: GrantBody, admin=Depends(crm_actor)):
         db.add(row); db.flush(); audit(db, admin, "grant.created", grant_id=row.id)
         profile = db.get(Profile, order.profile_id)
         financial = balance(db, order)
-        threshold_ok = financial["paid_minor"] * 100 >= order.total_minor * row.min_paid_percent
+        from app.access_policy import access_reasons
+        threshold_ok = not access_reasons(order, row, financial)
         if threshold_ok:
             integrations.enqueue_access_event(
                 db, kind="access.granted", grant=row, order=order, profile=profile, financial=financial
@@ -415,15 +416,8 @@ def access(oid: str, resource: str, capability: str, admin=Depends(crm_actor)):
         get_profile(db, admin, order.profile_id)
         grant = db.scalar(select(AccessGrant).where(AccessGrant.order_id == oid, AccessGrant.resource == resource, AccessGrant.capability == capability))
         financial = balance(db, order)
-        reasons = []
-        if not grant: reasons.append("no_grant")
-        if order.state != "open": reasons.append("order_inactive")
-        if grant and grant.expires_at and grant.expires_at.replace(tzinfo=timezone.utc) <= db_now():
-            reasons.append("expired")
-        if grant and financial["paid_minor"] * 100 < order.total_minor * grant.min_paid_percent: reasons.append("payment_required")
-        if capability == "certificate.issue":
-            if not financial["fully_paid"]: reasons.append("full_payment_required")
-            if not order.academic_complete: reasons.append("academic_completion_required")
+        from app.access_policy import access_reasons
+        reasons = access_reasons(order, grant, financial, capability)
         return {"allow": not reasons, "reasons": reasons, "grant": encode(grant) if grant else None, **financial}
 
 

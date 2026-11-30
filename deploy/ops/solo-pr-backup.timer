@@ -1,0 +1,11 @@
+[Unit]
+Description=Check the owner-selected backup schedule and queue
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

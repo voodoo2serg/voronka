@@ -154,7 +154,9 @@ async def checkout(Session, order_id, request_key, *, amount_minor=None, part_in
                 payload["receipt"] = {"customer": {"email": profile.email}, "items": [{
                     "description": description, "quantity": "1.000", "amount": payload["amount"],
                     "vat_code": int(vat), "payment_mode": "full_prepayment" if amount==order.total_minor else "partial_prepayment", "payment_subject": "service"}]}
-            attempt = PaymentCheckout(id=uid(), order_id=order_id, invoice_id=invoice.id,
+            from app.yookassa_connections import capture_current
+            saved_connection = capture_current(db, order.project_id)
+            attempt = PaymentCheckout(connection_id=saved_connection.id if saved_connection else None, id=uid(), order_id=order_id, invoice_id=invoice.id,
                                       request_key=request_key, shop_id=auth[0], request_payload=payload)
             db.add(attempt)
             db.flush()

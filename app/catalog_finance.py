@@ -38,6 +38,9 @@ def prepare(db,order,kind,key,actor,reason,payment_id='',amount=0):
         if amount>available:raise HTTPException(422,'Возврат превышает остаток выбранного платежа')
         payload={'reason':reason,'payment_id':payment.external_id,'amount_minor':amount}
     row=CatalogAction(id=uid(),order_id=order.id,kind=kind,request_key=key,payload=payload,actor_id=actor)
+    from app.crm_models import PaymentCheckout
+    attempt = db.scalar(select(PaymentCheckout).where(PaymentCheckout.external_id == payload.get('payment_id')))
+    row.connection_id = attempt.connection_id if attempt else None
     db.add(row);db.flush();return row
 
 def receipt(order,profile,amount,mode):
@@ -56,7 +59,8 @@ async def execute(Session,action_id):
         if spec['receipt_mode'] in ('external','not_required') and a.kind=='fulfill':
             a.state='needs_manual';return {'id':a.id,'state':a.state,'note':'Нужно отдельное подтверждение внешнего документа или применимого основания'}
         if os.getenv('YOOKASSA_ENABLED','0')!='1':raise HTTPException(503,'ЮKassa выключена для новых финансовых действий')
-        auth=credentials()
+        from app.merchant_auth import payment_auth
+        auth=payment_auth(db,a.payload['payment_id'],credentials)
         amount=a.payload['amount_minor'];payment_id=a.payload['payment_id'];kind=a.kind
         if kind=='fulfill':
             if balance(db,order)['paid_minor']!=order.total_minor:raise HTTPException(409,'Оплата изменилась; пересчитайте закрытие')
@@ -68,7 +72,9 @@ async def execute(Session,action_id):
                 fulfilled=db.scalar(select(CatalogAction).where(CatalogAction.order_id==order.id,CatalogAction.kind=='fulfill',CatalogAction.state.in_(['succeeded','manual_confirmed'])))
                 payload['receipt']=receipt(order,profile,amount,'full_payment' if fulfilled else 'full_prepayment' if amount==order.total_minor else 'partial_prepayment')
         a.state='creating'
-    original=await verified_payment(payment_id)
+    from app.merchant_auth import using_merchant
+    with using_merchant(auth):
+        original=await verified_payment(payment_id)
     if original.get('test') is not False or original.get('paid') is not True or original.get('status')!='succeeded':raise HTTPException(409,'Действие допускается только для подтверждённого рабочего платежа')
     data=await provider_request('POST','/receipts' if kind=='fulfill' else '/refunds',auth=auth,payload=payload,request_key=action_id)
     if data.get('payment_id')!=payment_id or not isinstance(data.get('id'),str):raise HTTPException(502,'Ответ не соответствует финансовому действию')
@@ -80,12 +86,20 @@ async def execute(Session,action_id):
     with Session() as db:
         a=db.get(CatalogAction,action_id);return {'id':a.id,'state':a.state}
 
-async def receive_refund(Session,refund_id):
-    auth=credentials()
+async def receive_refund(Session,refund_id,payment_id_hint=''):
+    from app.merchant_auth import payment_auth
+    with Session() as lookup:
+        action=lookup.scalar(select(CatalogAction).where(CatalogAction.external_id==refund_id,
+            CatalogAction.kind=='refund'))
+        auth=payment_auth(lookup,action.payload.get('payment_id','') if action else payment_id_hint,credentials)
     if not refund_id or len(refund_id)>100:raise HTTPException(422,'Неверный возврат')
     data=await provider_request('GET','/refunds/'+quote(refund_id,safe=''),auth=auth)
     if data.get('id')!=refund_id or data.get('status')!='succeeded':return {'ok':True,'pending':True}
-    original=await verified_payment(str(data.get('payment_id') or ''))
+    from app.merchant_auth import payment_auth, using_merchant
+    with Session() as lookup:
+        auth=payment_auth(lookup,str(data.get('payment_id') or ''),credentials)
+    with using_merchant(auth):
+        original=await verified_payment(str(data.get('payment_id') or ''))
     if original.get('test') is not False or original.get('paid') is not True or original.get('status')!='succeeded':raise HTTPException(409,'Только подтверждённый рабочий платёж может менять деньги')
     amount=amount_minor(data)
     with Session.begin() as db:
@@ -114,11 +128,15 @@ async def receive_refund(Session,refund_id):
 async def refresh(Session,action_id):
     with Session() as db:
         a=db.get(CatalogAction,action_id)
-        if not a or a.state!='pending' or not a.external_id:return
+        if not a or a.state not in {'pending','needs_review'} or not a.external_id:return
         kind,external,order_id=a.kind,a.external_id,a.order_id
         payment_id=a.payload.get('payment_id')
+        from app.merchant_auth import payment_auth
+        auth=payment_auth(db,payment_id or external,credentials)
     if kind=='payment_receipt':
-        data=await verified_payment(external)
+        from app.merchant_auth import using_merchant
+        with using_merchant(auth):
+            data=await verified_payment(external)
         if data.get('test') is not False or data.get('paid') is not True:raise HTTPException(409,'Нельзя подтвердить рабочий чек по тестовому или неоплаченному платежу')
         with Session.begin() as db:
             a=db.scalar(select(CatalogAction).where(CatalogAction.id==action_id).with_for_update())
@@ -126,7 +144,7 @@ async def refresh(Session,action_id):
             a.evidence={'source':'provider','receipt_registration':data.get('receipt_registration','unknown'),'verified_at':now().isoformat()}
         return
     if kind in ('refund','refund_receipt'):
-        data=await provider_request('GET','/refunds/'+quote(external,safe=''),auth=credentials())
+        data=await provider_request('GET','/refunds/'+quote(external,safe=''),auth=auth)
         if data.get('id')!=external or data.get('payment_id')!=payment_id:raise HTTPException(409,'Возврат не совпадает с заказом')
         if kind=='refund' and data.get('status')=='succeeded':return await receive_refund(Session,external)
         state=({'succeeded':'succeeded','canceled':'failed'}.get(data.get('receipt_registration'),'pending') if kind=='refund_receipt'
@@ -135,7 +153,7 @@ async def refresh(Session,action_id):
             a=db.scalar(select(CatalogAction).where(CatalogAction.id==action_id).with_for_update());a.state=state
             a.evidence={'source':'provider','status':data.get('status'),'receipt_registration':data.get('receipt_registration'),'verified_at':now().isoformat()}
         return
-    auth=credentials();data=await provider_request('GET','/receipts/'+quote(external,safe=''),auth=auth)
+    data=await provider_request('GET','/receipts/'+quote(external,safe=''),auth=auth)
     if data.get('id')!=external or data.get('payment_id')!=payment_id or data.get('type')!='payment':raise HTTPException(409,'Чек не совпадает с закрываемой услугой')
     with Session.begin() as db:
         a=db.scalar(select(CatalogAction).where(CatalogAction.id==action_id).with_for_update())
@@ -144,8 +162,31 @@ async def refresh(Session,action_id):
 
 async def poll(Session):
     from app.catalog import enabled
-    if not enabled():return
-    with Session() as db:ids=list(db.scalars(select(CatalogAction.id).where(CatalogAction.state=='pending').limit(10)))
-    for id in ids:
-        try:await refresh(Session,id)
-        except HTTPException:pass
+    if not enabled():
+        return 0
+    from sqlalchemy import or_
+    with Session() as db:
+        ids=list(db.scalars(select(CatalogAction.id).where(CatalogAction.state=='pending',
+            or_(CatalogAction.next_poll_at.is_(None),CatalogAction.next_poll_at<=now()))
+            .order_by(CatalogAction.next_poll_at.asc().nullsfirst(),CatalogAction.created_at,CatalogAction.id).limit(10)))
+    for ident in ids:
+        with Session.begin() as db:
+            action=db.scalar(select(CatalogAction).where(CatalogAction.id==ident,
+                CatalogAction.state=='pending').with_for_update(skip_locked=True))
+            if not action:
+                continue
+            action.poll_attempts+=1
+            action.next_poll_at=now()+timedelta(seconds=min(3600,30*2**min(action.poll_attempts,7)))
+        error=''
+        try:
+            await refresh(Session,ident)
+        except HTTPException as exc:
+            error='provider_'+str(exc.status_code)
+        except Exception as exc:
+            error=type(exc).__name__[:120]
+        with Session.begin() as db:
+            action=db.get(CatalogAction,ident)
+            action.poll_error=error
+            if error and action.poll_attempts>=12:
+                action.state='needs_review'
+    return len(ids)

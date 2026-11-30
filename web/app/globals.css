@@ -230,3 +230,33 @@ a.auth-secondary:hover{background:#f1f1ef;text-decoration:none}
 .sidebar>nav{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden}
 .sidebar>.wordmark,.sidebar>.portal-chrome,.sidebar>.project-label,.sidebar>.work-today,.sidebar>.sidebar-bottom{flex-shrink:0}
 @media(max-width:650px){.sidebar .nav.nav-secondary{font-size:0}}
+
+/* Small screens: navigation is an explicit menu, not a permanent left column. */
+.mobile-menu-toggle{display:none}
+.readiness-list{list-style:none;padding:0}
+.readiness-list li{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+@media(max-width:650px){
+ .mobile-menu-toggle{display:block;margin:12px;min-height:44px;text-align:left}
+ .sidebar{display:none!important}
+ .sidebar.mobile-open{display:flex!important;position:relative;width:100%;max-width:100%;height:auto;min-height:0}
+ .sidebar.mobile-open .nav.nav-secondary{font-size:14px}
+ .main-area{margin-left:0!important;width:100%;min-width:0}
+ .workspace,.app-shell,.layout{display:block!important}
+ .content{padding:14px!important}
+ .staff-chrome__strip{display:none}
+ .staff-chrome__actions{flex-wrap:wrap}
+ .ab-controls{display:flex!important;flex-direction:column;align-items:stretch!important}
+ .ab-controls>label,.ab-controls>input,.ab-controls>button{width:100%;max-width:none;min-width:0;box-sizing:border-box}
+ .ab-controls select{width:100%;max-width:100%;font-size:16px;min-height:44px}
+ .ab-columns{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+ .readiness-list li{align-items:flex-start;flex-direction:column}
+}
+
+:root{--accent:#a34b39;--accent-hover:#853c2e;--surface:#fffaf3;--line:#e8dfd3}
+.ab-selected-values{overflow-wrap:anywhere;white-space:normal}
+@media(max-width:650px){
+ .sidebar.mobile-open .nav{font-size:14px}
+ .sidebar.mobile-open .wordmark>div,.sidebar.mobile-open .project-label,.sidebar.mobile-open .user>div{display:block}
+ .sidebar.mobile-open .nav-icon{margin-right:8px}
+ .backup-settings label,.backup-settings fieldset{width:100%}
+}

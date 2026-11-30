@@ -30,6 +30,10 @@ from app.crm_routers.yookassa_connections import router as yookassa_connections_
 
 from app.crm_routers.course_launch import router as course_launch_router
 
+from app.crm_routers.solo_pr_staff import router as solo_pr_staff_router
+from app.crm_routers.launch_readiness import router as launch_readiness_router
+from app.crm_routers.backup_settings import router as backup_settings_router
+
 def build_router() -> APIRouter:
     router = APIRouter(prefix="/api/crm", tags=["CRM"])
     router.include_router(auth_staff_router)
@@ -58,4 +62,7 @@ def build_router() -> APIRouter:
     router.include_router(audience_import_router)
     router.include_router(company_setup_router)
     router.include_router(m2m_communications_router)
+    router.include_router(solo_pr_staff_router)
+    router.include_router(launch_readiness_router)
+    router.include_router(backup_settings_router)
     return router

@@ -22,28 +22,28 @@ export function SystemHelpModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="system-help-body">
-          <section><h3>Пошаговая работа организатора</h3><p><a href="/crm/help/course-launch/" target="_blank" rel="noreferrer">Курс: анкета, материалы, четыре услуги, оплата, вход в LMS и сертификат →</a></p></section>
+          <section><h3>Пошаговая работа организатора</h3><p><a href="/crm/help/course-launch/" target="_blank" rel="noreferrer">Курс: анкета, материалы, четыре услуги, оплата, вход в Обучение и сертификат →</a></p></section>
           <section>
             <h3>Общее описание</h3>
             <p>
-              <strong>Voronka CRM</strong> — sales HQ стека Solo-PR:{' '}
+              <strong>Автоматизация Клиенты и продажи</strong> — sales HQ стека Solo-PR:{' '}
               <a href={PORTAL_URLS.crm + '/crm/'} target="_blank" rel="noreferrer">
                 crm.solo-pr.ru
               </a>
-              . Здесь живут <strong>Person</strong>, деньги (заказ/оплата),{' '}
-              <strong>AccessGrant</strong> и операторская <strong>История</strong>. Вход только через
-              Keycloak (
+              . Здесь живут <strong>клиент</strong>, деньги (заказ/оплата),{' '}
+              <strong>право доступа</strong> и операторская <strong>История</strong>. Вход только через
+              Единый вход (
               <a href="https://auth.solo-pr.ru/" target="_blank" rel="noreferrer">
                 auth.solo-pr.ru
               </a>
               ).
             </p>
             <p>
-              Соседние продукты: Signal (
+              Соседние продукты: Сообщения (
               <a href={PORTAL_URLS.signal} target="_blank" rel="noreferrer">
                 signal.vodopetov.ru
               </a>
-              ) — CE и медиатека; LMS (
+              ) — CE и медиатека; Обучение (
               <a href={PORTAL_URLS.lms} target="_blank" rel="noreferrer">
                 lms.solo-pr.ru
               </a>
@@ -51,7 +51,7 @@ export function SystemHelpModal({ onClose }: { onClose: () => void }) {
               <a href="https://learn.solo-pr.ru/" target="_blank" rel="noreferrer">
                 learn.solo-pr.ru
               </a>
-              ) — курс; Solo-PR CMS (
+              ) — курс; Solo-PR Сайт (
               <a href={PORTAL_URLS.public} target="_blank" rel="noreferrer">
                 solo-pr.ru
               </a>
@@ -59,18 +59,18 @@ export function SystemHelpModal({ onClose }: { onClose: () => void }) {
               <a href={PORTAL_URLS.voronka + '/ops/'} target="_blank" rel="noreferrer">
                 voronka.solo-pr.ru/ops
               </a>{' '}
-              (не браузерный SSO-вход CRM).
+              (не браузерный Единый вход-вход Клиенты и продажи).
             </p>
           </section>
 
           <section>
             <h3>Главное меню</h3>
-            <p className="fine">Левая навигация CRM (после входа). Каждый пункт — отдельный рабочий раздел.</p>
+            <p className="fine">Левая навигация Клиенты и продажи (после входа). Каждый пункт — отдельный рабочий раздел.</p>
             <dl className="system-help-menu">
               {sections.map(([id, label]) => (
                 <div key={id}>
                   <dt>{label}</dt>
-                  <dd>{sectionHints[id] || 'Раздел CRM.'}</dd>
+                  <dd>{sectionHints[id] || 'Раздел Клиенты и продажи.'}</dd>
                 </div>
               ))}
             </dl>
@@ -80,11 +80,11 @@ export function SystemHelpModal({ onClose }: { onClose: () => void }) {
                 пароли и токены.
               </li>
               <li>
-                <strong>Выйти</strong> — завершает сессию CRM (BFF logout).
+                <strong>Выйти</strong> — завершает сессию Клиенты и продажи (BFF logout).
               </li>
               <li>
-                <strong>Запустить цепочку / History</strong> — «Запустить цепочку» открывает
-                конструктор (#today); History — клиенты / карточка с Историей.
+                <strong>Запустить цепочку / История</strong> — «Запустить цепочку» открывает
+                конструктор (#today); История — клиенты / карточка с Историей.
               </li>
               <li>
                 <strong>ПРОЕКТ · фильтр</strong> — ограничивает списки выбранным проектом (или «все»,
@@ -97,39 +97,39 @@ export function SystemHelpModal({ onClose }: { onClose: () => void }) {
             <h3>Ключевые функции</h3>
             <ol className="system-help-keys">
               <li>
-                <strong>Person</strong> — единый человек в CRM (SoR контактов/учеников). Карточка
-                клиента в drawer: профиль, точки контакта, OIDC-связь после SSO ученика. Email не
+                <strong>клиент</strong> — единый человек в Клиенты и продажи (источник контактов/учеников). Карточка
+                клиента в drawer: профиль, точки контакта, Единый вход-связь после Единый вход ученика. Email не
                 мержит разных людей.
               </li>
               <li>
-                <strong>Продукт → курс LMS</strong> — в «Продукты» → «+ Продукт» / «Изменить» поле{' '}
-                <em>Курс LMS · externalId</em> пишется в <code>config.course_id</code> и в M2M
+                <strong>Продукт → курс Обучение</strong> — в «Продукты» → «+ Продукт» / «Изменить» поле{' '}
+                <em>Курс Обучение · externalId</em> пишется в <code>config.course_id</code> и в M2M
                 «проект ↔ курс». Один курс может висеть на нескольких проектах; на Обзоре и в
                 продуктах видно <em>имя Project</em>. При «Право доступа» на заказе ключ ресурса
                 подставляется из этой привязки.
               </li>
               <li>
-                <strong>AccessGrant</strong> — право на курс после оплаты/заказа. CRM выдаёт грант →
-                outbox в LMS/Signal; ученик открывает курс через{' '}
+                <strong>право доступа</strong> — право на курс после оплаты/заказа. Клиенты и продажи выдаёт грант →
+                outbox в Обучение/Сообщения; ученик открывает курс через{' '}
                 <a href={PORTAL_URLS.lms + '/open'} target="_blank" rel="noreferrer">
                   lms.solo-pr.ru/open
                 </a>
                 .
               </li>
               <li>
-                <strong>History</strong> — лента на карточке клиента: стадии{' '}
-                <em>Оплата → Письмо → Открыть курс → Курс</em> (и касания). Sandbox-оплата тоже
+                <strong>История</strong> — лента на карточке клиента: стадии{' '}
+                <em>Оплата → Письмо → Открыть курс → Курс</em> (и касания). тестовый режим-оплата тоже
                 видна без SSH.
               </li>
               <li>
-                <strong>Оплата → курс</strong> — заказ/платёж → AccessGrant → письмо/CE → в Истории
+                <strong>Оплата → курс</strong> — заказ/платёж → право доступа → письмо/CE → в Истории
                 стадии Оплата / Письмо / «Открыть курс»; прогресс OpenOlat возвращается как{' '}
-                <code>learning.*</code> в ту же History.
+                <code>learning.*</code> в ту же История.
               </li>
             </ol>
             <p className="fine">
-              Smoke для тестера: SSO в CRM → клиент с грантом → History показывает Оплату и «Открыть
-              курс» → deep-link в LMS/OpenOlat.
+              Smoke для тестера: Единый вход в Клиенты и продажи → клиент с грантом → История показывает Оплату и «Открыть
+              курс» → deep-link в Обучение/OpenOlat.
             </p>
           </section>
         </div>

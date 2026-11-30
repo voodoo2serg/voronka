@@ -9,9 +9,11 @@ import base64
 import hashlib
 import json
 import os
+import tempfile
 from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
+from fastapi import HTTPException
 
 _fernet: Fernet | None = None
 
@@ -28,15 +30,45 @@ def _load_or_create_key() -> bytes:
     if explicit:
         return explicit.encode("ascii")
     path = _key_path()
+    persistent = os.getenv("CRM_SECRETS_REQUIRE_PERSISTENT", "0") == "1"
+    if persistent and not path.is_absolute():
+        raise HTTPException(503, "Укажите постоянное хранилище ключа подключений")
     if path.is_file():
         return path.read_text(encoding="utf-8").strip().encode("ascii")
-    key = Fernet.generate_key()
+    legacy = Path(".voronka-fernet.key")
+    # Preserve a pre-existing key; never replace encrypted history with a fresh key.
+    if persistent and legacy.is_file() and legacy.resolve() != path.resolve():
+        key = legacy.read_bytes().strip()
+        Fernet(key)
+    else:
+        if persistent:
+            from sqlalchemy import select
+            from app.db import Session
+            from app.crm_models import ConnectionVault
+            from app.backup_models import BackupPlan
+            with Session() as db:
+                if db.scalar(select(ConnectionVault.id).where(ConnectionVault.secrets_blob.is_not(None),
+                        ConnectionVault.secrets_blob != "").limit(1)) or db.scalar(select(BackupPlan.id).where(
+                        BackupPlan.secrets_blob.is_not(None),BackupPlan.secrets_blob != '').limit(1)):
+                    raise HTTPException(503, "Нужен прежний ключ подключений; восстановите его из закрытой копии")
+        key = Fernet.generate_key()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(key.decode("ascii") + "\n", encoding="utf-8")
+    fd,temporary=tempfile.mkstemp(prefix='.fernet-',dir=path.parent)
     try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+        with os.fdopen(fd, "wb") as handle:
+            os.chmod(temporary,0o600)
+            handle.write(key + bytes([10]))
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            # Publish a complete key without replacing a concurrent creator's key.
+            os.link(temporary,path)
+        except FileExistsError:
+            key = path.read_bytes().strip()
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    Fernet(key)
+
     return key
 
 
@@ -81,13 +113,13 @@ def decrypt_mapping(blob: str | None) -> dict[str, str]:
     try:
         raw = get_fernet().decrypt(blob.encode("ascii"))
     except (InvalidToken, ValueError, TypeError):
-        return {}
+        raise HTTPException(503, "Ключ подключений не подходит; восстановите прежний ключ") from None
     try:
         data = json.loads(raw.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError):
-        return {}
+        raise HTTPException(503, "Повреждены настройки подключения; требуется восстановление") from None
     if not isinstance(data, dict):
-        return {}
+        raise HTTPException(503, "Повреждены настройки подключения; требуется восстановление")
     return {str(k): str(v) for k, v in data.items() if v is not None and str(v) != ""}
 
 

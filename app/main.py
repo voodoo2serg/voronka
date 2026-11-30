@@ -67,10 +67,14 @@ async def portal_host_and_security(request: Request, call_next):
     host = request.headers.get("host")
     path = request.url.path
     if portals.is_crm_host(host) and path in {"/", ""}:
-        return RedirectResponse(url="/crm/", status_code=302)
-    response = await call_next(request)
-    if path.startswith("/crm") or path.startswith("/ops"):
-        response.headers.setdefault("Content-Security-Policy", _PORTAL_CSP)
+        response = RedirectResponse(url="/crm/", status_code=302)
+    else:
+        response = await call_next(request)
+    if path.startswith(("/crm", "/ops", "/api/crm")):
+        if os.getenv("CRM_HSTS_ENABLED", "0") == "1" and request.url.scheme == "https":
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        response.headers.setdefault("Content-Security-Policy", os.getenv("CRM_PORTAL_CSP") or _PORTAL_CSP)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "same-origin")
         response.headers.setdefault("X-Frame-Options", "DENY")

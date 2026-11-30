@@ -747,7 +747,11 @@ def sign_agreement(agreement_id: str, body: AgreementSignBody, admin=Depends(crm
 def list_agreements(pid: str, admin=Depends(crm_actor)):
     with Session() as db:
         project_access(db, admin, pid)
-        rows = list(db.scalars(select(Agreement).where(Agreement.project_id == pid)))
+        query = select(Agreement).where(Agreement.project_id == pid)
+        if manager_scope(admin):
+            query = query.where(Agreement.person_id.in_(select(Profile.person_id).where(
+                Profile.project_id == pid, Profile.owner_id == admin.telegram_id)))
+        rows = list(db.scalars(query))
         return [encode(r) for r in rows]
 
 

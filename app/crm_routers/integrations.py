@@ -57,6 +57,9 @@ async def record_privacy_request(request: Request):
     if not isinstance(body.data.get("user_id"), str) or not body.data["user_id"]:
         raise HTTPException(422, "Subject reference required")
     with Session.begin() as db:
+        from app.privacy_guard import lock,request_tokens
+        pending=IntegrationInbox(payload=body.model_dump())
+        lock(db,request_tokens(pending))
         existing = db.scalar(select(IntegrationInbox).where(
             IntegrationInbox.source == "solo_pr", IntegrationInbox.event_key == body.event_id))
         if existing:
@@ -73,7 +76,44 @@ async def record_privacy_request(request: Request):
     return {"status": "recorded_for_review", "event_id": body.event_id}
 
 
+@router.post('/integrations/privacy-requests/{request_id}/decision')
+def privacy_decision(request_id:str,body:dict,admin=Depends(crm_actor)):
+    staff_owner(admin)
+    if set(body)!={'decision'}:raise HTTPException(422,'Укажите решение')
+    from app.privacy_guard import decide
+    with Session.begin() as db:
+        row=db.scalar(select(IntegrationInbox).where(IntegrationInbox.id==request_id).with_for_update())
+        if not row:raise HTTPException(404,'Запрос не найден')
+        decide(db,row,body['decision'],admin)
+        return {'id':row.id,'state':row.state}
+
+
 LEAD_SOURCES = Literal["solo_pr", "raga", "raga_site"]
+
+
+from app import privacy_reconsent
+
+
+@router.post('/integrations/privacy-requests/{request_id}/reconsent-challenges')
+def reconsent_challenge(request_id:str,body:privacy_reconsent.ChallengeRequest,admin=Depends(crm_actor)):
+    staff_owner(admin)
+    from sqlalchemy.exc import IntegrityError
+    try:
+        with Session.begin() as db:
+            return privacy_reconsent.challenge(db,request_id,body,admin)
+    except IntegrityError:
+        raise HTTPException(409,'Подтверждение уже создаётся; повторите тот же запрос') from None
+
+
+@router.post('/integrations/privacy-requests/{request_id}/reconsents')
+def reconsent_approval(request_id:str,body:privacy_reconsent.ApprovalRequest,admin=Depends(crm_actor)):
+    staff_owner(admin)
+    from sqlalchemy.exc import IntegrityError
+    try:
+        with Session.begin() as db:
+            return privacy_reconsent.approve(db,request_id,body,admin)
+    except IntegrityError:
+        raise HTTPException(409,'Подтверждение уже используется; повторите тот же запрос') from None
 
 
 class LeadBody(Body):
@@ -232,6 +272,8 @@ def _attach_learner_oidc(
     from app import person_graph
 
     iss = (issuer or "").rstrip("/") or _default_issuer()
+    from app.privacy_guard import assert_allowed
+    assert_allowed(db,email=email_hint or profile.email or '',subject=sub)
     if not profile.person_id:
         person_graph.ensure_person_for_profile(db, profile)
     link, person, _changed = person_graph.ensure_oidc_person(
@@ -489,6 +531,8 @@ def _apply_inbound_lead(body: LeadBody) -> dict[str, Any]:
         "raga_site": "Лид RAGA",
     }.get(source, "Лид")
     with Session.begin() as db:
+        from app.privacy_guard import assert_allowed
+        if source=='solo_pr':assert_allowed(db,email=email,subject=body.keycloak_sub)
         prior = db.scalar(
             select(IntegrationInbox).where(
                 IntegrationInbox.source == source, IntegrationInbox.event_key == body.event_id
@@ -813,6 +857,8 @@ async def inbound_lms_person(request: Request):
     if "@" in body.keycloak_sub:
         raise HTTPException(422, "keycloak_sub должен быть OIDC subject, не email")
     with Session.begin() as db:
+        from app.privacy_guard import assert_allowed
+        assert_allowed(db,email=body.email or '',subject=body.keycloak_sub)
         event_key = body.event_id or f"lms.person:{body.keycloak_sub}"
         prior = db.scalar(
             select(IntegrationInbox).where(

@@ -17,7 +17,7 @@ export function SupportSection({
   const [name, setName] = useState('Поддержка');
   const [menuText, setMenuText] = useState('Чем помочь?');
   const [branches, setBranches] = useState([
-    { label: 'Оплата', reply: 'Оплата проходит через CRM. Если чек не пришёл — напишите менеджеру.', escalate: false },
+    { label: 'Оплата', reply: 'Оплата проходит через Клиенты и продажи. Если чек не пришёл — напишите менеджеру.', escalate: false },
     { label: 'Доступ', reply: 'Доступ после оплаты. Проверьте кабинет на solo-pr.ru.', escalate: false },
     { label: 'Другое', reply: 'Передаю менеджеру.', escalate: true },
   ]);
@@ -28,10 +28,10 @@ export function SupportSection({
       <div className="page-heading">
         <div>
           <h1>Поддержка</h1>
-          <p className="muted">Меню → ветки → эскалация. Inbox менеджера — в CRM.</p>
+          <p className="muted">Меню → ветки → эскалация. Inbox менеджера — в Клиенты и продажи.</p>
         </div>
         <a href={`${crmHref()}crm/?section=inbox`} target="_blank" rel="noreferrer">
-          Открыть CRM inbox ↗
+          Открыть Клиенты и продажи inbox ↗
         </a>
       </div>
       <section className="panel">
@@ -118,7 +118,7 @@ export function SupportSection({
         </div>
         {result && (
           <p role="status" className="notice">
-            Сценарий {result.id}. CRM inbox: {result.crm_inbox_url}. Pause run: POST /api/messages.
+            Сценарий {result.id}. Клиенты и продажи inbox: {result.crm_inbox_url}. Pause run: POST /api/messages.
           </p>
         )}
       </section>

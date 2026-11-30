@@ -239,7 +239,7 @@ def test_frontend_nav_and_vault_section():
     assert "Сменить секрет" in section
     assert "connection-vault" in section
     # B-01/B-03: Telegram Activate CTA on vault row → ops Боты
-    assert "Активировать webhook" in section
+    assert "Активировать приём событий" in section
     assert "voronkaOpsBotsHref" in section
     ctor = (ROOT / "web" / "app" / "crm" / "sections" / "ActionConstructorSection.tsx").read_text(
         encoding="utf-8"
