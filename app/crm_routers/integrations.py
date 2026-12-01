@@ -30,13 +30,14 @@ class PrivacyRequest(Body):
 
 
 @router.get("/integrations/privacy-requests")
-def privacy_requests(admin=Depends(crm_actor)):
+def privacy_requests(state:str='pending_review',admin=Depends(crm_actor)):
     staff_owner(admin)
     with Session() as db:
         rows = db.scalars(select(IntegrationInbox).where(
-            IntegrationInbox.kind == "subject.delete", IntegrationInbox.state == "pending_review"
-        ).order_by(IntegrationInbox.created_at).limit(200)).all()
-        return {"items": [encode(row) for row in rows]}
+            IntegrationInbox.kind == "subject.delete",
+            IntegrationInbox.state.in_(['pending_review','revoked','retained']) if state=='all' else IntegrationInbox.state==state
+        ).order_by(IntegrationInbox.created_at.desc()).limit(200)).all()
+        return {"items": [{**encode(row),'reconsents':privacy_reconsent.public_reviews(db,row.id)} for row in rows]}
 
 
 @router.post("/integrations/solo_pr/privacy", status_code=202)
@@ -114,6 +115,40 @@ def reconsent_approval(request_id:str,body:privacy_reconsent.ApprovalRequest,adm
             return privacy_reconsent.approve(db,request_id,body,admin)
     except IntegrityError:
         raise HTTPException(409,'Подтверждение уже используется; повторите тот же запрос') from None
+
+
+@router.post('/integrations/privacy-requests/{request_id}/reconsent-invites')
+def reconsent_invite(request_id:str,body:privacy_reconsent.ChallengeRequest,admin=Depends(crm_actor)):
+    staff_owner(admin)
+    with Session.begin() as db:return privacy_reconsent.invite(db,request_id,body,admin)
+
+
+@router.post('/integrations/privacy-reconsent/resolve')
+async def reconsent_resolve(request:Request):
+    from fastapi.responses import JSONResponse
+    raw=bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw)>1024:raise HTTPException(413,'Запрос слишком большой')
+    with Session.begin() as db:result=privacy_reconsent.resolve(db,bytes(raw),request.headers)
+    return JSONResponse(result,headers={'Cache-Control':'no-store'})
+
+
+@router.post('/integrations/privacy-reconsent/receipts')
+def reconsent_receipt(body:privacy_reconsent.ApprovalRequest):
+    from sqlalchemy.exc import IntegrityError
+    try:
+        with Session.begin() as db:return privacy_reconsent.stage(db,body)
+    except IntegrityError:raise HTTPException(409,'Подтверждение уже поступает; повторите запрос') from None
+
+
+@router.post('/integrations/privacy-requests/{request_id}/reconsents/{review_id}/approve')
+def reconsent_review_approve(request_id:str,review_id:str,admin=Depends(crm_actor)):
+    staff_owner(admin)
+    from sqlalchemy.exc import IntegrityError
+    try:
+        with Session.begin() as db:return privacy_reconsent.approve_review(db,request_id,review_id,admin)
+    except IntegrityError:raise HTTPException(409,'Подтверждение уже используется; обновите список') from None
 
 
 class LeadBody(Body):

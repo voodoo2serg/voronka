@@ -99,6 +99,9 @@ def test_backups_are_owner_only_and_oauth_state_is_single_use(crm,monkeypatch):
         return io.BytesIO(json.dumps({'access_token':'fixture-access-token','refresh_token':'fixture-refresh'}).encode())
     monkeypatch.setattr(backup_settings.urllib.request,'urlopen',exchange)
     callback='/api/crm/backup/yandex/callback?'+urllib.parse.urlencode({'state':state,'code':'fixture-code'})
+    # A top-level OAuth return carries the login cookie, not an API bearer header.
+    crm.client.cookies.set(auth.CRM_SESSION_COOKIE,owner_header.removeprefix('Bearer '))
+    crm.client.headers.pop('Authorization',None)
     response=crm.client.get(callback,follow_redirects=False);assert response.status_code==303
     assert response.headers['location']=='/crm/#backups'
     assert crm.client.get(callback,follow_redirects=False).status_code==400

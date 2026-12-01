@@ -106,3 +106,21 @@ def metrics_log_line(metrics: dict) -> str:
     # Structured single-line event for journald/cron scrapers; no secrets.
     parts = [f"{k}={metrics[k]}" for k in sorted(metrics)]
     return "voronka_metrics " + " ".join(parts)
+
+
+def main():
+    """Local aggregate export for the host monitor; no public endpoint or credentials."""
+    import json
+    try:
+        metrics = queue_metrics()
+        metrics["collected_at"] = time.time()
+        print(json.dumps(metrics, allow_nan=False, sort_keys=True))
+        return 0
+    except Exception:
+        # Never expose database URLs, query parameters or exception text.
+        print(json.dumps({"status": "unavailable"}))
+        return 3
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -66,18 +66,19 @@ async def portal_host_and_security(request: Request, call_next):
     # crm.solo-pr.ru → Workspace at /crm/; voronka.* keeps Mini App at / (webhooks/Telegram URL stable).
     host = request.headers.get("host")
     path = request.url.path
-    if portals.is_crm_host(host) and path in {"/", ""}:
+    crm_root = portals.is_crm_host(host) and path in {"/", ""}
+    if crm_root:
         response = RedirectResponse(url="/crm/", status_code=302)
     else:
         response = await call_next(request)
-    if path.startswith(("/crm", "/ops", "/api/crm")):
+    if crm_root or path.startswith(("/crm", "/ops", "/api/crm")):
         if os.getenv("CRM_HSTS_ENABLED", "0") == "1" and request.url.scheme == "https":
             response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-        response.headers.setdefault("Content-Security-Policy", os.getenv("CRM_PORTAL_CSP") or _PORTAL_CSP)
+        response.headers.setdefault("Content-Security-Policy", "base-uri 'self'; object-src 'none'; frame-ancestors 'self'" if crm_root else os.getenv("CRM_PORTAL_CSP") or _PORTAL_CSP)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "same-origin")
-        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN" if crm_root else "DENY")
         cc = _portal_cache_control(path)
         if cc:
             response.headers["Cache-Control"] = cc

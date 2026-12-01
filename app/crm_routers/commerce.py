@@ -580,57 +580,13 @@ async def robokassa_result(request: Request):
 
 @router.api_route("/robokassa/fail", methods=["GET", "POST"])
 async def robokassa_fail(request: Request):
-    """FailURL landing — CRM-R9 not_paid staff alert (no money movement; SuccessURL still not SoR).
-
-    Browser redirect is unsigned — never trust OutSum; use stored invoice.amount_minor.
-    """
-    from app import payment_vault
-    from app import staff_alerts
-
-    payment_vault.ensure_runtime(force=True)
+    """Unsigned browser navigation is never evidence of a provider outcome."""
     params = request.query_params if request.method == "GET" else await request.form()
     number = str(params.get("InvId") or params.get("inv_id") or "").strip()
     if not number:
         raise HTTPException(400, "InvId обязателен")
-    with Session.begin() as db:
-        invoice = db.scalar(select(Invoice).where(Invoice.number == number).with_for_update())
-        if not invoice:
-            raise HTTPException(404, "Счёт не найден")
-        if invoice.state == "paid":
-            return {"ok": True, "state": "paid", "ignored": True}
-        if invoice.state != "failed":
-            invoice.state = "failed"
-        amount = int(invoice.amount_minor or 0)
-        order_row = db.get(Order, invoice.order_id)
-        event_key = f"robokassa-fail:{number}"
-        prior = db.scalar(
-            select(ProviderEvent).where(ProviderEvent.provider == "robokassa", ProviderEvent.event_key == event_key)
-        )
-        if not prior:
-            prior = ProviderEvent(
-                id=uid(),
-                provider="robokassa",
-                event_key=event_key,
-                order_id=invoice.order_id,
-                invoice_id=invoice.id,
-                payload_redacted={"InvId": number, "amount_minor": amount, "kind": "fail"},
-                payload_hash=hashlib.sha256(event_key.encode()).hexdigest(),
-                state="processed",
-                verified_at=db_now(),
-                processed_at=db_now(),
-                created_at=db_now(),
-            )
-            db.add(prior)
-        staff_alerts.fire_payment_alerts(
-            db,
-            kind="not_paid",
-            project_id=order_row.project_id if order_row else None,
-            order_id=invoice.order_id,
-            amount_minor=amount,
-            paid=False,
-            provider="robokassa",
-        )
-    return {"ok": True, "state": "failed", "invoice": number}
+    # No lookup, state change, verified event or alert from an unsigned redirect.
+    return {"ok": True, "state": "unverified", "verified": False}
 
 
 @router.get("/orders/{oid}/entitlement-jobs")

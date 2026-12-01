@@ -16,6 +16,7 @@ import { InboxSection } from './sections/InboxSection';
 import ActivityBoard from './sections/ActivityBoard';
 import CourseReadiness from './sections/CourseReadiness';
 import BackupSettings from './sections/BackupSettings';
+import PrivacyInbox from './sections/PrivacyInbox';
 import './activity-board.css';
 import { ConnectionsVaultSection } from './sections/ConnectionsVaultSection';
 import { MediaLibrarySection } from './sections/MediaLibrarySection';
@@ -906,7 +907,7 @@ export default function Workspace() {
         </button>
         <nav aria-label="Разделы Клиенты и продажи">
           {sections.map(([id, label]) => {
-            if (['payments','settings','backups'].includes(id) && me.role!=='owner') return null;
+            if (['payments','settings','backups','privacy'].includes(id) && me.role!=='owner') return null;
             const secondary = ['campaigns', 'analytics', 'imports', 'settings'].includes(id);
             return (
               <button
@@ -1086,6 +1087,7 @@ export default function Workspace() {
           <>
               {section === 'activity' && <ActivityBoard api={api} me={me}/>}
               {section === 'backups' && me.role==='owner' && <BackupSettings api={api}/>}
+              {section === 'privacy' && me.role==='owner' && <PrivacyInbox api={api} pid={pid} projects={projectBoard.length?projectBoard:me.projects||[]}/>}
               {section === 'readiness' && <CourseReadiness api={api} pid={pid} isOwner={me.role==='owner'}/>}
               {section === 'home' && (
                 <ProjectsBoardSection

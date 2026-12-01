@@ -18,6 +18,7 @@ export const sections: [string, string][] = [
   ['imports', 'Импорт данных'],
   ['settings', 'Команда'],
   ['backups', 'Резервные копии'],
+  ['privacy', 'Персональные данные'],
 ];
 
 /** Page sizes for clients list (CRM-A6): 10 / 50 / Все. */
@@ -36,6 +37,7 @@ export const stateNames: Record<string, string> = {
 };
 
 export const sectionHints: Record<string, string> = {
+  privacy: 'Решения по запросам и новое подтверждённое обращение.',
   backups: 'Расписание, внешнее хранилище и журнал копирования.',
   readiness: 'Незаполненные шаги запуска и переходы к настройкам.',
   home: 'Карточки проектов: контакты, деньги и ближайшие задачи. Клиенты и сделки — внутри выбранного проекта.',

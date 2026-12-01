@@ -214,7 +214,8 @@ def test_robokassa_result_fires_paid_and_threshold_alerts(crm, monkeypatch):
         assert "amount_threshold" in kinds
 
 
-def test_robokassa_fail_fires_not_paid(crm):
+@pytest.mark.parametrize("invoice_state", ["pending", "paid"])
+def test_unsigned_robokassa_fail_cannot_change_invoice_or_fire_alert(crm, invoice_state):
     payment_vault.apply_updates(
         {
             "ROBOKASSA_LOGIN": "merchant",
@@ -233,16 +234,25 @@ def test_robokassa_fail_fires_not_paid(crm):
     o = order(crm)
     pay = crm.client.post(f"/api/crm/orders/{o['id']}/robokassa")
     assert pay.status_code == 200, pay.text
-    with crm.db() as db:
+    with crm.db.begin() as db:
         invoice = db.get(Invoice, pay.json()["invoice_id"])
+        invoice.state = invoice_state
         number = invoice.number
-    fail = crm.client.get("/api/crm/robokassa/fail", params={"InvId": number, "OutSum": "1000.00"})
-    assert fail.status_code == 200, fail.text
-    assert fail.json()["state"] == "failed"
     with crm.db() as db:
-        inv = db.scalar(select(Invoice).where(Invoice.number == number))
-        assert inv.state == "failed"
-        assert list(db.scalars(select(StaffAlertEvent)))
+        before_state = db.scalar(select(Invoice.state).where(Invoice.number == number))
+        before_events = list(db.scalars(select(StaffAlertEvent.id)))
+        before_provider = list(db.scalars(select(ProviderEvent.id)))
+    crm.client.headers.pop("Authorization", None)
+    crm.client.cookies.clear()
+    for method in ("GET", "POST"):
+        kwargs = {"params" if method == "GET" else "data": {"InvId": number, "OutSum": "1000.00"}}
+        fail = crm.client.request(method, "/api/crm/robokassa/fail", **kwargs)
+        assert fail.status_code == 200, fail.text
+        assert fail.json() == {"ok": True, "state": "unverified", "verified": False}
+    with crm.db() as db:
+        assert db.scalar(select(Invoice.state).where(Invoice.number == number)) == before_state
+        assert list(db.scalars(select(StaffAlertEvent.id))) == before_events
+        assert list(db.scalars(select(ProviderEvent.id))) == before_provider
 
 
 def test_yookassa_webhook_paid_and_canceled(crm, monkeypatch):

@@ -276,3 +276,71 @@ def test_simultaneous_approval_creates_at_most_one_fresh_request(case,tmp_path):
             assert len(list(db.scalars(select(Profile).where(Profile.source=='privacy_reconsent'))))==1
             assert len(list(db.scalars(select(IntegrationInbox).where(IntegrationInbox.source==service.RECEIPTS))))==1
     finally:engine.dispose()
+
+
+def resolve_invite(case,invite,*,timestamp=None,issuer=ISSUER,signature=None):
+    raw=json.dumps({'token':invite['invite_url'].split('#invite=')[1]},separators=(',',':'))
+    ts=str(timestamp if timestamp is not None else int(case.clock[0].timestamp()))
+    sig=signature or hmac.new(SECRET.encode(),('crm-reconsent-resolve/1\n'+ts+'\n'+raw).encode(),hashlib.sha256).hexdigest()
+    return case.crm.client.post('/api/crm/integrations/privacy-reconsent/resolve',content=raw,headers={
+        'Authorization':'','content-type':'application/json','x-reconsent-issuer':issuer,
+        'x-reconsent-timestamp':ts,'x-reconsent-signature':sig})
+
+
+def test_opaque_invite_receipt_staging_requires_separate_owner_approval(case):
+    case.monkeypatch.setenv('CRM_RECONSENT_SITE_URL','https://site.example.test/reconsent/')
+    r=case.crm.client.post(case.root+'/reconsent-invites',json=case.request);assert r.status_code==200,r.text
+    invite=r.json();token=invite['invite_url'].split('#invite=')[1]
+    assert len(token)==43 and 'again' not in invite['invite_url']
+    assert case.crm.client.post(case.root+'/reconsent-invites',json=case.request).json()['invite_url']==invite['invite_url']
+    assert resolve_invite(case,invite,issuer='wrong').status_code==401
+    assert resolve_invite(case,invite,signature='0'*64).status_code==401
+    assert resolve_invite(case,invite,timestamp=int(case.clock[0].timestamp())-301).status_code==401
+    resolved=resolve_invite(case,invite);assert resolved.status_code==200,resolved.text
+    assert resolved.json()['email']=='again@example.test' and resolved.headers['cache-control']=='no-store'
+    with case.crm.db() as db:
+        stored=db.get(IntegrationInbox,invite['challenge_id'])
+        assert token not in json.dumps(stored.payload)
+    receipt=case.receipt(invite);sealed=seal(receipt)
+    path='/api/crm/integrations/privacy-reconsent/receipts'
+    stage=case.crm.client.post(path,json=sealed,headers={'Authorization':''})
+    assert stage.status_code==200,stage.text
+    review=stage.json();assert review['status']=='pending_review'
+    assert case.crm.client.post(path,json=sealed,headers={'Authorization':''}).json()['review_id']==review['review_id']
+    assert resolve_invite(case,invite).status_code==410
+    with case.crm.db() as db:
+        assert not db.scalar(select(Profile.id).where(Profile.source=='privacy_reconsent'))
+        assert not db.scalar(select(Outbox.id)) and not db.scalar(select(IntegrationOutbox.id))
+    listing=case.crm.client.get('/api/crm/integrations/privacy-requests?state=all')
+    assert listing.status_code==200,listing.text
+    assert 'receipt_json' not in listing.text and 'signature' not in listing.text
+    item=next(i for i in listing.json()['items'] if i['id']==case.deletion)
+    assert item['reconsents'][0]['state']=='pending_review'
+    url=case.root+'/reconsents/'+review['review_id']+'/approve'
+    assert case.crm.client.post(url,json={},headers={'Authorization':''}).status_code==401
+    result=case.crm.client.post(url,json={});assert result.status_code==200,result.text
+    assert result.json()['profile_id']!=case.old['profile_id'] and result.json()['messages_queued']==0
+    with case.crm.db() as db:assert db.get(IntegrationInbox,review['review_id']).state=='approved'
+
+
+def test_expired_invite_and_later_hold_cannot_be_approved_through_inbox(case):
+    case.monkeypatch.setenv('CRM_RECONSENT_SITE_URL','https://site.example.test/reconsent/')
+    invite=case.crm.client.post(case.root+'/reconsent-invites',json=case.request).json()
+    receipt=case.receipt(invite)
+    staged=case.crm.client.post('/api/crm/integrations/privacy-reconsent/receipts',json=seal(receipt)).json()
+    with case.crm.db.begin() as db:
+        db.add(IntegrationInbox(id='later-invite-hold',source='solo_pr',event_key='later-invite-hold',kind='subject.delete',
+            state='pending_review',payload={'data':{'email':'again@example.test','user_id':'later-user'}}))
+    assert case.crm.client.post(case.root+'/reconsents/'+staged['review_id']+'/approve',json={}).status_code==409
+    items=case.crm.client.get('/api/crm/integrations/privacy-requests?state=all').json()['items']
+    assert next(i for i in items if i['id']==case.deletion)['reconsents'][0]['state']=='needs_new_invite'
+    with case.crm.db() as db:assert not db.scalar(select(Profile.id).where(Profile.source=='privacy_reconsent'))
+
+
+def test_invitation_requires_owner_and_explicit_https_site(case):
+    assert case.crm.client.post(case.root+'/reconsent-invites',json=case.request).status_code==503
+    case.monkeypatch.setenv('CRM_RECONSENT_SITE_URL','https://site.example.test/reconsent/?token=bad')
+    assert case.crm.client.post(case.root+'/reconsent-invites',json=case.request).status_code==503
+    case.monkeypatch.setenv('CRM_RECONSENT_SITE_URL','https://site.example.test/reconsent/')
+    token=case.crm.client.post('/auth',json={'init_data':signed(456)}).json()['token']
+    assert case.crm.client.post(case.root+'/reconsent-invites',json=case.request,headers={'Authorization':'Bearer '+token}).status_code==403

@@ -46,7 +46,7 @@ def test_activity_filters_clients_thread_and_settings(enabled,width,tmp_path):
         page.get_by_label('Выбор клиентов',exact=True).select_option('selected');page.get_by_label('Анна',exact=False).check();page.get_by_label('Илья',exact=False).check();expect(metric('clients')).to_have_text('2')
         page.get_by_label('Выбор клиентов',exact=True).select_option('unassigned');expect(metric('tickets')).to_have_text('0')
         page.get_by_label('Выбор клиентов',exact=True).select_option('all');expect(metric('tickets')).to_have_text('2')
-        page.get_by_role('button',name='Настройки тикетов',exact=False).click();page.get_by_label('Вид отображения',exact=True).select_option('compact');page.get_by_label('Закрыть настройки тикетов',exact=True).click();expect(page.locator('.view-compact')).to_be_visible()
+        page.get_by_role('button',name='Настройки обращений',exact=False).click();page.get_by_label('Вид отображения',exact=True).select_option('compact');page.get_by_label('Закрыть настройки тикетов',exact=True).click();expect(page.locator('.view-compact')).to_be_visible()
         page.get_by_label('Технические события',exact=True).check();expect(metric('tickets')).to_have_text('3')
         folder=Path(os.getenv('CRM_SCREENSHOT_DIR',str(tmp_path)));folder.mkdir(parents=True,exist_ok=True);page.evaluate('window.scrollTo(0,0)');page.screenshot(path=str(folder/f'inbox-crm-{width}.png'),full_page=True)
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')

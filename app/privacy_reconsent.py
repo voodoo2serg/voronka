@@ -8,6 +8,8 @@ import hmac
 import json
 import os
 import secrets
+import base64
+from urllib.parse import urlsplit
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 from uuid import UUID
@@ -26,6 +28,7 @@ from app.privacy_guard import lock, request_tokens, tokens
 VERSION = 'crm-reconsent/1'
 CHALLENGES = 'privacy_reconsent_challenge'
 RECEIPTS = 'privacy_reconsent_receipt'
+REVIEWS = 'privacy_reconsent_review'
 LIFETIME = 900
 Hash = Annotated[str, Field(pattern=r'^[0-9a-f]{64}$')]
 
@@ -207,7 +210,7 @@ def verified_receipt(body):
     return receipt, sha(body.receipt_json)
 
 
-def approve(db, deletion_id, body, actor):
+def checked(db, deletion_id, body):
     receipt, body_hash = verified_receipt(body)
     row = db.get(IntegrationInbox, receipt.challenge_id)
     if not row or row.source != CHALLENGES:
@@ -232,14 +235,22 @@ def approve(db, deletion_id, body, actor):
             and receipt.expires_at - receipt.issued_at <= LIFETIME
             and at < receipt.expires_at):
         raise HTTPException(409, 'Нужно новое подтверждение адреса и согласия после запроса')
+    return receipt,body_hash,row,version
+
+
+def approve(db, deletion_id, body, actor):
+    receipt,body_hash,row,version=checked(db,deletion_id,body)
+    data=row.payload
     prior = db.scalar(select(IntegrationInbox).where(
         IntegrationInbox.source == RECEIPTS, IntegrationInbox.event_key == receipt.receipt_id))
     if prior:
         if prior.payload['body_hash'] != body_hash or prior.payload['challenge_id'] != row.id:
             raise HTTPException(409, 'Подтверждение уже использовано иначе')
         return {**prior.payload['result'], 'duplicate': True}
-    if row.state != 'pending':
+    if row.state not in {'pending','receipt_pending'}:
         raise HTTPException(409, 'Подтверждение уже использовано')
+    if row.state=='receipt_pending' and data.get('staged_receipt_id')!=receipt.receipt_id:
+        raise HTTPException(409,'Другое подтверждение уже ожидает решения')
     subject_keys=tokens(subject=receipt.new_subject)
     if any(db.scalar(select(IntegrationInbox.id).where(IntegrationInbox.source=='privacy_tombstone',
             IntegrationInbox.event_key==key)) for key in subject_keys):
@@ -249,7 +260,7 @@ def approve(db, deletion_id, body, actor):
         raise HTTPException(409, 'Личность уже связана; старую привязку восстанавливать нельзя')
     # Compare-and-set also protects databases without SELECT FOR UPDATE.
     claimed = db.execute(update(IntegrationInbox).where(
-        IntegrationInbox.id == row.id, IntegrationInbox.state == 'pending').values(state='approved'))
+        IntegrationInbox.id == row.id, IntegrationInbox.state == row.state).values(state='approved'))
     if claimed.rowcount != 1:
         raise HTTPException(409, 'Подтверждение уже используется')
     # Always create a NEW contact/person. Never select an old profile by email.
@@ -287,3 +298,95 @@ def approve(db, deletion_id, body, actor):
           request_id=receipt.new_request_id, profile_id=profile.id)
     db.flush()
     return {**result, 'duplicate': False}
+
+
+def invite_token(row,secret):
+    value=VERSION+'\n'+row.id+'\n'+row.payload['challenge_nonce']+'\n'+row.payload['revocation_generation']
+    return base64.urlsafe_b64encode(hmac.new(secret.encode(),b'crm-reconsent-invite/1\n'+value.encode(),hashlib.sha256).digest()).decode().rstrip('=')
+
+
+def invite(db,deletion_id,body,actor):
+    secret,_=configuration()
+    url=os.getenv('CRM_RECONSENT_SITE_URL','').strip()
+    parsed=urlsplit(url)
+    if parsed.scheme!='https' or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise HTTPException(503,'Страница подтверждения не подключена')
+    value=challenge(db,deletion_id,body,actor)
+    row=db.get(IntegrationInbox,value['challenge_id'])
+    if row.state!='pending':raise HTTPException(409,'Создайте новое приглашение')
+    token=invite_token(row,secret)
+    row.payload={**row.payload,'invite_hash':sha(token)}
+    return {**value,'invite_url':url.rstrip('/')+'/#invite='+token}
+
+
+def resolve(db,raw,headers):
+    secret,issuer=configuration()
+    ts=headers.get('x-reconsent-timestamp','')
+    if not ts.isdigit() or len(ts)!=10 or abs(int(now().timestamp())-int(ts))>300 or headers.get('x-reconsent-issuer')!=issuer:
+        raise HTTPException(401,'Источник приглашения не подтверждён')
+    expected=hmac.new(secret.encode(),b'crm-reconsent-resolve/1\n'+ts.encode()+b'\n'+raw,hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected,headers.get('x-reconsent-signature','')):
+        raise HTTPException(401,'Подпись приглашения не принята')
+    try:
+        body=json.loads(raw,object_pairs_hook=reject_duplicate_keys)
+        if set(body)!={'token'} or not isinstance(body['token'],str) or len(body['token'])!=43:raise ValueError()
+    except (ValueError,TypeError):raise HTTPException(422,'Неверное приглашение') from None
+    row=db.scalar(select(IntegrationInbox).where(IntegrationInbox.source==CHALLENGES,
+        IntegrationInbox.payload['invite_hash'].as_string()==sha(body['token'])))
+    if not row or not hmac.compare_digest(invite_token(row,secret),body['token']):
+        raise HTTPException(410,'Приглашение недоступно')
+    p=row.payload
+    if row.state!='pending' or p['expires_at']<=int(now().timestamp()):raise HTTPException(410,'Приглашение уже использовано или истекло')
+    if context(db,p['deletion_request_id'],p['email'],p['new_subject'])!=p['revocation_generation']:
+        raise HTTPException(409,'Нужно новое приглашение')
+    return {**public_challenge(row),'email':p['email']}
+
+
+def stage(db,body):
+    receipt,_=verified_receipt(body)
+    challenge_row=db.get(IntegrationInbox,receipt.challenge_id)
+    if not challenge_row or challenge_row.source!=CHALLENGES or not challenge_row.payload.get('invite_hash'):
+        raise HTTPException(404,'Приглашение не найдено')
+    deletion_id=challenge_row.payload['deletion_request_id']
+    receipt,body_hash,row,_=checked(db,deletion_id,body)
+    prior=db.scalar(select(IntegrationInbox).where(IntegrationInbox.source==REVIEWS,IntegrationInbox.event_key==row.id))
+    if prior:
+        if prior.payload['body_hash']!=body_hash:raise HTTPException(409,'Другое подтверждение уже получено')
+        return {'review_id':prior.id,'status':prior.state,'duplicate':True}
+    changed=db.execute(update(IntegrationInbox).where(IntegrationInbox.id==row.id,IntegrationInbox.state=='pending').values(state='receipt_pending'))
+    if changed.rowcount!=1:raise HTTPException(409,'Приглашение уже использовано')
+    row.payload={**row.payload,'staged_receipt_id':receipt.receipt_id}
+    review=IntegrationInbox(id=uid(),source=REVIEWS,event_key=row.id,kind='privacy.reconsent_review',state='pending_review',
+        payload={'deletion_request_id':deletion_id,'body_hash':body_hash,'receipt_id':receipt.receipt_id,
+            'receipt_json':body.receipt_json,'signature':body.signature})
+    db.add(review);db.flush()
+    return {'review_id':review.id,'status':review.state,'duplicate':False}
+
+
+def public_reviews(db,deletion_id):
+    result=[]
+    for row in db.scalars(select(IntegrationInbox).where(IntegrationInbox.source==REVIEWS,
+            IntegrationInbox.payload['deletion_request_id'].as_string()==deletion_id).order_by(IntegrationInbox.created_at.desc())):
+        body=ApprovalRequest(receipt_json=row.payload['receipt_json'],signature=row.payload['signature'])
+        state=row.state
+        try:receipt,_=verified_receipt(body)
+        except HTTPException:
+            receipt=Receipt.model_validate_json(body.receipt_json)
+            if state=='pending_review':state='needs_new_invite'
+        if state=='pending_review':
+            try:checked(db,deletion_id,body)
+            except HTTPException:state='needs_new_invite'
+        result.append({'id':row.id,'state':state,'project_id':receipt.project_id,'new_request_id':receipt.new_request_id,
+            'verified_at':receipt.verified_at,'consented_at':receipt.consented_at,'expires_at':receipt.expires_at,
+            'consent_text':receipt.consent_text,'consent_version':receipt.consent_version,'result':row.payload.get('result')})
+    return result
+
+
+def approve_review(db,deletion_id,review_id,actor):
+    row=db.get(IntegrationInbox,review_id)
+    if not row or row.source!=REVIEWS or row.payload['deletion_request_id']!=deletion_id:
+        raise HTTPException(404,'Подтверждение не найдено')
+    body=ApprovalRequest(receipt_json=row.payload['receipt_json'],signature=row.payload['signature'])
+    result=approve(db,deletion_id,body,actor)
+    row.state='approved';row.profile_id=result['profile_id'];row.payload={**row.payload,'result':result}
+    return result

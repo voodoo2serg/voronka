@@ -5,7 +5,7 @@ restic provides authenticated encryption and recoverable snapshots. rclone is
 only the transport to the owner's Yandex Disk or an explicitly pinned SFTP host.
 """
 from __future__ import annotations
-import datetime,fcntl,hashlib,json,os,pathlib,re,shutil,socket,sqlite3,subprocess,tempfile,time,threading
+import datetime,fcntl,hashlib,ipaddress,json,os,pathlib,re,shutil,socket,sqlite3,subprocess,tempfile,time,threading
 
 STATE=pathlib.Path('/var/lib/solo-pr-backups')
 CRM='voronka-api-1'
@@ -86,6 +86,15 @@ def fingerprint(key_line):
     if len(parts)<3:raise BackupError('invalid_host_key')
     return 'SHA256:'+base64.b64encode(hashlib.sha256(base64.b64decode(parts[2])).digest()).decode().rstrip('=')
 
+def reject_local_destination(addresses):
+    interfaces=json.loads(run(['ip','-j','address','show']).stdout)
+    local={item['local'].split('%',1)[0] for interface in interfaces for item in interface.get('addr_info',[]) if item.get('local')}
+    local.add('213.171.9.30')
+    for address in addresses:
+        value=address.split('%',1)[0];ip=ipaddress.ip_address(value)
+        if value in local or ip.is_loopback or ip.is_unspecified or ip.is_link_local or ip.is_multicast:
+            raise BackupError('destination_is_source_server')
+
 def transport(job,temp):
     s=job['settings'];d=s['destination'];c=job['credentials'];temp=pathlib.Path(temp)
     if not c.get('repo_password') or len(c['repo_password'])<20:raise BackupError('repository_key_missing')
@@ -98,7 +107,7 @@ def transport(job,temp):
             if c.get(key):lines.append(key+' = '+c[key])
     else:
         host=d['host'];addresses={x[4][0] for x in socket.getaddrinfo(host,d['port'],type=socket.SOCK_STREAM)}
-        if addresses & {'127.0.0.1','::1','213.171.9.30'}:raise BackupError('destination_is_source_server')
+        reject_local_destination(addresses)
         key=temp/'identity';key.write_text(c['ssh_private_key']);key.chmod(0o600)
         scan=run(['ssh-keyscan','-T','10','-p',str(d['port']),host]).stdout.decode()
         trusted=[line for line in scan.splitlines() if line and not line.startswith('#') and fingerprint(line)==d['host_key'].rstrip('=')]
