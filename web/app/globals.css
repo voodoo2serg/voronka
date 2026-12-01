@@ -254,7 +254,16 @@ a.auth-secondary:hover{background:#f1f1ef;text-decoration:none}
 
 :root{--accent:#a34b39;--accent-hover:#853c2e;--surface:#fffaf3;--line:#e8dfd3}
 .ab-selected-values{overflow-wrap:anywhere;white-space:normal}
+/* A definite flex height keeps navigation separate from its non-scrolling footer.
+   Only the navigation scrolls; neither auto-height mobile flex nor font metrics
+   may place a footer/CTA over the last buttons. Scope to the CRM shell. */
+#crm-navigation{height:100vh;height:100dvh;min-height:0;overflow:hidden}
+#crm-navigation>nav{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scrollbar-gutter:stable}
+#crm-navigation>.sidebar-bottom{flex:0 0 auto;margin-top:0;padding-top:12px}
+.sidebar-menu-close{display:none}
 @media(max-width:650px){
+ #crm-navigation.sidebar.mobile-open{position:fixed;inset:0;width:100%;max-width:100%;height:100vh;height:100dvh;min-height:0;z-index:35}
+ #crm-navigation .sidebar-menu-close{display:block;flex:0 0 auto;align-self:flex-end;margin-bottom:8px;min-height:44px}
  .sidebar.mobile-open .nav{font-size:14px}
  .sidebar.mobile-open .wordmark>div,.sidebar.mobile-open .project-label,.sidebar.mobile-open .user>div{display:block}
  .sidebar.mobile-open .nav-icon{margin-right:8px}

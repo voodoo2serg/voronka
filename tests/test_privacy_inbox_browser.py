@@ -11,15 +11,31 @@ from sqlalchemy import select
 
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Browser job only')
 @pytest.mark.parametrize('width',[390,1440])
-def test_owner_invites_then_reviews_new_consent_without_sending(case,width):
+@pytest.mark.parametrize('height',[1000,700,740])
+def test_owner_invites_then_reviews_new_consent_without_sending(case,width,height):
     from playwright.sync_api import sync_playwright,expect
     case.monkeypatch.setenv('CRM_RECONSENT_SITE_URL','https://site.example.test/reconsent/')
     with sync_playwright() as p:
         browser=p.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_EXECUTABLE_PATH') or None)
-        page=browser.new_page(viewport={'width':width,'height':1000});errors=[]
+        page=browser.new_page(viewport={'width':width,'height':height});errors=[]
         page.on('pageerror',lambda e:errors.append(str(e)));serve_app(page,case.crm)
-        if width==390:page.get_by_role('button',name='Открыть меню',exact=True).click()
-        page.locator('#crm-navigation').get_by_role('button',name='Персональные данные',exact=False).click()
+        for label in ('Команда','Резервные копии','Персональные данные'):
+            if width==390:page.get_by_role('button',name='Открыть меню',exact=True).click()
+            sidebar=page.locator('#crm-navigation')
+            target=sidebar.get_by_role('button',name=label,exact=True)
+            target.scroll_into_view_if_needed()
+            assert target.evaluate('''el=>{
+                const sidebar=el.closest('.sidebar'),nav=el.closest('nav');
+                const n=nav.getBoundingClientRect(),r=el.getBoundingClientRect();
+                const f=sidebar.querySelector('.sidebar-bottom').getBoundingClientRect();
+                const c=sidebar.querySelector('.work-today').getBoundingClientRect();
+                return n.height>0 && n.top>=c.bottom-1 && n.bottom<=f.top+1
+                    && r.top>=n.top-1 && r.bottom<=n.bottom+1
+                    && r.top>=0 && r.bottom<=innerHeight
+                    && document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===el;
+            }'''),f'{label} must be inside the scrollable navigation and receive pointer hits at {width}x{height}'
+            target.click()
+            expect(page.get_by_role('heading',name=label,level=1,exact=True)).to_be_visible()
         expect(page.get_by_role('heading',name='Запросы по персональным данным',level=2)).to_be_visible()
         page.get_by_label('Проект нового обращения',exact=True).select_option('p')
         with page.expect_response(lambda r:'/reconsent-invites' in r.url) as invitation:
@@ -50,5 +66,5 @@ def test_owner_invites_then_reviews_new_consent_without_sending(case,width):
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         assert not errors
         folder=os.getenv('CRM_SCREENSHOT_DIR')
-        if folder:page.screenshot(path=folder+f'/privacy-inbox-{width}.png',full_page=True)
+        if folder:page.screenshot(path=folder+f'/privacy-inbox-{width}x{height}.png',full_page=True)
         browser.close()

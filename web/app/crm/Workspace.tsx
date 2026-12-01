@@ -854,6 +854,7 @@ export default function Workspace() {
   return (
     <div className="workspace">
       <aside id="crm-navigation" className={mobileMenuOpen ? "sidebar mobile-open" : "sidebar"}>
+        <button type="button" className="sidebar-menu-close" aria-controls="crm-navigation" aria-expanded={mobileMenuOpen} onClick={()=>setMobileMenuOpen(false)}>Закрыть меню</button>
         <div className="wordmark">
           <span className="brandmark small">С</span>
           <div>
@@ -953,7 +954,7 @@ export default function Workspace() {
         </div>
       </aside>
       <div className="main-area">
-        <button type="button" className="mobile-menu-toggle" aria-controls="crm-navigation" aria-expanded={mobileMenuOpen} onClick={()=>setMobileMenuOpen(!mobileMenuOpen)}>{mobileMenuOpen?'Закрыть меню':'Открыть меню'}</button>
+        {!mobileMenuOpen && <button type="button" className="mobile-menu-toggle" aria-controls="crm-navigation" aria-expanded={false} onClick={()=>setMobileMenuOpen(true)}>Открыть меню</button>}
         <header className="topbar staff-chrome" data-staff-chrome="crm" aria-label="Шапка Клиенты и продажи">
           <div className="staff-chrome__brand">
             <span className="staff-chrome__mark" aria-hidden="true" />
