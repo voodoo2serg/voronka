@@ -14,24 +14,24 @@ export function SignalPersonActions({
   if (!personId && !compact) {
     return (
       <p className="fine signal-person-actions">
-        Person ещё не связан — SIGNAL CE / набор откроются без привязки клиента.
+        клиент ещё не связан — Сообщения CE / набор откроются без привязки клиента.
         <span className="row" style={{ marginTop: 8, gap: 10 }}>
           <a href={links.ce} target="_blank" rel="noreferrer">
-            SIGNAL · CE / регламенты ↗
+            Сообщения · CE / регламенты ↗
           </a>
           <a href={links.sets} target="_blank" rel="noreferrer">
-            SIGNAL · Набор сообщений ↗
+            Сообщения · Набор сообщений ↗
           </a>
         </span>
       </p>
     );
   }
   return (
-    <div className={`signal-person-actions${compact ? ' compact' : ''}`} aria-label="SIGNAL без копирования UUID">
-      {!compact && <h3>SIGNAL</h3>}
+    <div className={`signal-person-actions${compact ? ' compact' : ''}`} aria-label="Сообщения без копирования номер">
+      {!compact && <h3>Сообщения</h3>}
       {!compact && (
         <p className="fine">
-          Открыть CE или набор сообщений с Person в ссылке — UUID копировать не нужно.
+          Открыть CE или набор сообщений с клиент в ссылке — номер копировать не нужно.
         </p>
       )}
       <div className="row signal-launch-row">

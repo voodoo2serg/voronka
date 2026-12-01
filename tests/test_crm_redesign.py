@@ -309,7 +309,7 @@ def test_nav_and_media_constants_in_frontend():
         encoding="utf-8"
     )
     assert "Из медиатеки" in ctor
-    assert "Открыть в Signal" in ctor
+    assert "Открыть в Сообщения" in ctor
     assert "Набрать корзину в CMS" not in ctor
     assert "Корзина CMS" not in ctor
     assert "Клиент получает" in ctor

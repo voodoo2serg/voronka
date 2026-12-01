@@ -36,7 +36,7 @@ def test_vault_telegram_activate_cta():
     src = (ROOT / "web" / "app" / "crm" / "sections" / "ConnectionsVaultSection.tsx").read_text(
         encoding="utf-8"
     )
-    assert "Активировать webhook" in src
+    assert "Активировать приём событий" in src
     assert "voronkaOpsBotsHref" in src
     portals = (ROOT / "web" / "app" / "crm" / "portals.ts").read_text(encoding="utf-8")
     assert "voronkaOpsBotsHref" in portals

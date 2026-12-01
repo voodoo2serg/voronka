@@ -1,0 +1,45 @@
+'use client';
+import {useEffect,useRef,useState} from 'react';
+import type {ApiFn,Row} from '../types';
+const scopeNames:Record<string,string>={crm:'Клиенты и продажи',site:'Сайт',signal:'Сообщения',lms:'Обучение',media:'Файлы',identity:'Учётные записи'};
+const secretNames:Record<string,string>={client_id:'Номер приложения Яндекса',client_secret:'Секрет приложения Яндекса',access_token:'Токен Яндекс.Диска',refresh_token:'Ключ обновления доступа',repo_password:'Пароль резервной копии',ssh_private_key:'Закрытый ключ сервера'};
+const states:Record<string,string>={queued:'В очереди',running:'Выполняется',succeeded:'Успешно',success:'Успешно',failed:'Ошибка',unknown:'Нужно проверить',pending:'В очереди'};
+function runSummary(summary:unknown):string{
+ if(!summary||typeof summary!=='object'||Array.isArray(summary))return '';
+ const s=summary as Row,parts:string[]=[];
+ if(typeof s.bytes==='number'&&Number.isFinite(s.bytes)&&s.bytes>=0)parts.push('Объём: '+new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1}).format(s.bytes/1048576)+' МБ');
+ if(typeof s.duration_seconds==='number'&&Number.isFinite(s.duration_seconds)&&s.duration_seconds>=0)parts.push('Время: '+Math.round(s.duration_seconds)+' с');
+ if(typeof s.restore_verified==='boolean')parts.push(s.restore_verified?'Восстановление проверено':'Восстановление ещё не проверено');
+ return parts.join(' · ');
+}
+export default function BackupSettings({api}:{api:ApiFn}){
+ const [data,setData]=useState<Row|null>(null),[runs,setRuns]=useState<Row[]>([]),[credentials,setCredentials]=useState<Record<string,string>>({}),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
+ const keys=useRef<Record<string,string>>({});
+ async function load(){const [settings,history]=await Promise.all([api('/backup/settings'),api('/backup/runs')]);setData(settings);setRuns(history.items||[])}
+ useEffect(()=>{void load().catch(e=>setError(e.message));const id=setInterval(()=>void Promise.all([api('/backup/settings'),api('/backup/runs')]).then(([s,h])=>{setRuns(h.items||[]);setData(d=>d?{...d,worker:s.worker,last_run:s.last_run,external_verified:s.external_verified}:d)}).catch(()=>{}),10000);return()=>clearInterval(id)},[]); // eslint-disable-line react-hooks/exhaustive-deps
+ async function act(fn:()=>Promise<void>){if(busy)return;setBusy(true);setError('');setNotice('');try{await fn()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
+ function patch(value:Row){setData(d=>d?{...d,...value}:d)}
+ function destination(value:Row){if(data)patch({destination:{...data.destination,...value}})}
+ async function save(){if(!data)return;if(!Number.isInteger(data.keep_days)||data.keep_days<0||(data.keep_days>0&&data.keep_days<7))throw new Error('Укажите 0 для хранения без удаления или срок от 7 дней');const fields=['revision','enabled','daily_time','timezone','mode','keep_days','scopes','destination'];const body:Row={};fields.forEach(k=>body[k]=data[k]);body.credentials=Object.fromEntries(Object.entries(credentials).filter(([,v])=>v.trim()));await api('/backup/settings','PUT',body);setCredentials({});await load();setNotice('Настройки сохранены')}
+ async function action(kind:string){keys.current[kind]||=crypto.randomUUID();await api('/backup/actions','POST',{kind,request_key:keys.current[kind]});delete keys.current[kind];setNotice('Задание поставлено в очередь');await load()}
+ return <section className="panel backup-settings"><h2>Резервные копии</h2>{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}{!data?<p>Загружаем настройки…</p>:<>
+ <p className="notice" role="status">{data.worker?.state==='ready'&&data.external_verified?'Внешняя копия подтверждена последним успешным запуском.':'Подтверждённой внешней копии пока нет.'} {data.worker?.state==='ready'?'Служба копирования работает.':'Служба копирования не подтверждает работу. Задания могут ожидать запуска.'}</p>
+ <form onSubmit={e=>{e.preventDefault();void act(save)}}>
+ <label><input type="checkbox" checked={!!data.enabled} onChange={e=>patch({enabled:e.target.checked})}/> Копировать автоматически один раз в день</label>
+ <label>Время начала<input type="time" required value={data.daily_time||'03:00'} onChange={e=>patch({daily_time:e.target.value})}/></label>
+ <label>Часовой пояс<select value={data.timezone||'Europe/Moscow'} onChange={e=>patch({timezone:e.target.value})}><option value="Europe/Moscow">Москва</option><option value="UTC">Всемирное время</option></select></label>
+ <label>Способ копирования<select value={data.mode||'incremental'} onChange={e=>patch({mode:e.target.value})}><option value="incremental">Повторно использовать неизменившиеся части</option><option value="full">Копировать всё заново</option></select></label>
+ <fieldset><legend>Что сохранять</legend>{Object.entries(scopeNames).map(([key,label])=><label key={key}><input type="checkbox" checked={(data.scopes||[]).includes(key)} onChange={e=>patch({scopes:e.target.checked?[...(data.scopes||[]),key]:(data.scopes||[]).filter((s:string)=>s!==key)})}/>{label}</label>)}</fieldset>
+ <label>Хранить дней — 0 без удаления, иначе от 7 дней<input type="number" required min={0} step={1} value={data.keep_days??0} onChange={e=>{const n=Number(e.target.value);e.target.setCustomValidity(n>0&&n<7?'Укажите 0 или срок от 7 дней':'');patch({keep_days:e.target.value===''?'':n})}}/></label>
+ <label>Куда копировать<select value={data.destination?.kind||'yandex_disk'} onChange={e=>destination({kind:e.target.value})}><option value="yandex_disk">Яндекс.Диск</option><option value="sftp">Другой сервер</option></select></label>
+ <label>Папка резервных копий<input required value={data.destination?.folder||'Solo-PR/backups'} onChange={e=>destination({folder:e.target.value})}/></label>
+ {data.destination?.kind==='sftp'?<>
+ <label>Адрес сервера<input required value={data.destination.host||''} onChange={e=>destination({host:e.target.value})}/></label><label>Порт<input type="number" required min={1} max={65535} value={data.destination.port||22} onChange={e=>destination({port:e.target.value?Number(e.target.value):''})}/></label><label>Имя пользователя<input required pattern="(?!root$).+" title="Используйте отдельного пользователя сервера" value={data.destination.user||''} onChange={e=>destination({user:e.target.value})}/></label><label>Проверенный отпечаток ключа сервера<input required pattern="SHA256:[A-Za-z0-9+/]+={0,2}" placeholder="SHA256:…" value={data.destination.host_key||''} onChange={e=>destination({host_key:e.target.value})}/></label>
+ </>:<><p>{data.has_credentials?.access_token?'Доступ к Яндекс.Диску сохранён.':'Яндекс.Диск ещё не подключён. Внешняя копия не подтверждена.'}</p><button type="button" disabled={busy||!data.oauth_configured} onClick={()=>void act(async()=>{const r=await api('/backup/yandex/authorize','POST');window.location.assign(r.url)})}>Подключить свой Яндекс.Диск</button></>}
+ <p>Сохраните пароль копий отдельно от сервера: без него восстановление невозможно.</p>
+ <details><summary>Подключение и пароли</summary><p>Заполните только новые значения. Сохранённые пароли повторно не показываются.</p>{Object.entries(secretNames).filter(([k])=>data.destination?.kind==='sftp'?['ssh_private_key','repo_password'].includes(k):k!=='ssh_private_key').map(([key,label])=><label key={key}>{label}{data.has_credentials?.[key]?' — сохранён':''}{key==='ssh_private_key'?<input type="file" accept=".key,.pem" disabled={busy} onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void act(async()=>{if(file.size>20000)throw new Error('Размер файла ключа не должен превышать 20 КБ');const text=await file.text();if(!text.trim())throw new Error('Файл ключа пуст');setCredentials(c=>({...c,ssh_private_key:text}));setNotice('Ключ выбран. Сохраните настройки.')})}}/>:<input type="password" autoComplete="new-password" minLength={key==='repo_password'?20:undefined} value={credentials[key]||''} onChange={e=>setCredentials(c=>({...c,[key]:e.target.value}))}/>}</label>)}</details>
+ <button disabled={busy} className="primary">Сохранить настройки</button></form>
+ <div className="row"><button disabled={busy} onClick={()=>void act(()=>action('check'))}>Проверить подключение</button><button disabled={busy} onClick={()=>void act(()=>action('backup'))}>Создать копию сейчас</button><button disabled={busy} onClick={()=>void act(()=>action('restore_test'))}>Проверить восстановление</button></div>
+ <h3>Журнал копирования</h3>{!runs.length&&<p>Заданий пока нет.</p>}<ul>{runs.map(r=><li key={r.id}><b>{({backup:'Копирование',check:'Проверка подключения',restore_test:'Проверка восстановления'} as Record<string,string>)[r.kind]||'Задание'} — {states[r.state]||'Нужно проверить'}</b><p>{r.started_at?new Date(r.started_at).toLocaleString('ru-RU'):'Ожидает запуска'}{r.finished_at?' · '+new Date(r.finished_at).toLocaleString('ru-RU'):''}</p><p>{runSummary(r.summary)}</p>{r.error_code&&<p>Не удалось завершить. Проверьте подключение и повторите задание.</p>}</li>)}</ul>
+ <p><a href="/crm/help/course-launch/#backups">Помощь по резервным копиям</a></p></>}</section>
+}

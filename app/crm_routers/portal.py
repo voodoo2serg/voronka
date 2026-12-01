@@ -346,10 +346,6 @@ async def yookassa_webhook(request: Request):
     except json.JSONDecodeError as exc:
         raise HTTPException(400, "Неверный JSON") from exc
 
-    shop_ok = bool(os.getenv("YOOKASSA_SHOP_ID") and os.getenv("YOOKASSA_SECRET_KEY"))
-    if not shop_ok:
-        raise HTTPException(503, "ЮKassa не настроена")
-
     from app.yookassa_verification import verified_payment, amount_minor as verified_amount_minor
 
     if not isinstance(payload, dict):
@@ -358,12 +354,18 @@ async def yookassa_webhook(request: Request):
     if event_type=='refund.succeeded':
         from app.catalog_finance import receive_refund
         obj=payload.get('object') if isinstance(payload.get('object'),dict) else {}
-        return await receive_refund(Session,str(obj.get('id') or ''))
+        return await receive_refund(Session,str(obj.get('id') or ''),str(obj.get('payment_id') or ''))
     if event_type not in {"payment.succeeded", "payment.canceled", "payment.waiting_for_capture"}:
         return {"ok": True, "ignored": "unsupported_event"}
     obj = payload.get("object") if isinstance(payload.get("object"), dict) else {}
     external_id = str(obj.get("id") or payload.get("id") or "")
-    obj = await verified_payment(external_id)
+    from app.merchant_auth import notification_auth, using_merchant
+    raw_metadata = obj.get("metadata") if isinstance(obj.get("metadata"), dict) else {}
+    hint = str(raw_metadata.get("invoice_id") or "")
+    with Session() as lookup:
+        merchant = notification_auth(lookup, external_id, hint)
+    with using_merchant(merchant):
+        obj = await verified_payment(external_id)
     status = str(obj.get("status") or "")
     if event_type != f"payment.{status}":
         return {"ok": True, "ignored": "stale_notification"}
@@ -389,7 +391,7 @@ async def yookassa_webhook(request: Request):
         order_id = None
         invoice = db.scalar(select(Invoice).where(Invoice.id == invoice_id).with_for_update()) if invoice_id else None
         attempt = db.scalar(select(PaymentCheckout).where(PaymentCheckout.invoice_id == invoice_id).with_for_update())
-        if (not attempt or attempt.provider != "yookassa" or attempt.shop_id != os.environ["YOOKASSA_SHOP_ID"]
+        if (not attempt or attempt.provider != "yookassa" or attempt.shop_id != merchant[0]
                 or (attempt.external_id and attempt.external_id != external_id)):
             raise HTTPException(409, "Payment is not bound to a YooKassa checkout")
         if not invoice or invoice.amount_minor != amount_minor:

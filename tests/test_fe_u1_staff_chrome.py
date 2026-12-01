@@ -20,7 +20,7 @@ def test_crm_workspace_authed_chrome_slots():
     src = (ROOT / "web" / "app" / "crm" / "Workspace.tsx").read_text(encoding="utf-8")
     assert 'data-staff-chrome="crm"' in src
     assert "staff-chrome__mark" in src
-    assert 'staff-chrome__product">CRM' in src or "staff-chrome__product\">CRM" in src
+    assert 'staff-chrome__product">Клиенты и продажи' in src or "staff-chrome__product\">Клиенты и продажи" in src
     assert "staff-chrome__platform" in src
     assert "staff-chrome__logout" in src
     assert "Выйти" in src

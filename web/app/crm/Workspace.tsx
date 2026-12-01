@@ -14,6 +14,9 @@ import { ActionConstructorSection } from './sections/ActionConstructorSection';
 import { AnalyticsSection } from './sections/AnalyticsSection';
 import { InboxSection } from './sections/InboxSection';
 import ActivityBoard from './sections/ActivityBoard';
+import CourseReadiness from './sections/CourseReadiness';
+import BackupSettings from './sections/BackupSettings';
+import PrivacyInbox from './sections/PrivacyInbox';
 import './activity-board.css';
 import { ConnectionsVaultSection } from './sections/ConnectionsVaultSection';
 import { MediaLibrarySection } from './sections/MediaLibrarySection';
@@ -34,6 +37,7 @@ export default function Workspace() {
   const [ready, setReady] = useState(false);
   const [sessionChecked, setSessionChecked] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [me, setMe] = useState<Row | null>(null);
   const [pid, setPid] = useState('');
   const [section, setSection] = useState('home');
@@ -283,6 +287,7 @@ export default function Workspace() {
   }
 
   function goSection(id: string) {
+    setMobileMenuOpen(false);
     setSection(id);
     setDetail(null);
     setError('');
@@ -585,7 +590,7 @@ export default function Workspace() {
         { key: 'price', label: 'Стоимость, ₽', type: 'number', value: String((row?.price_minor || 0) / 100) },
         {
           key: 'lms_course_id',
-          label: 'Курс LMS · externalId / ключ ресурса (для AccessGrant)',
+          label: 'Курс в обучении',
           value: boundCourse,
         },
         { key: 'active', label: 'Доступен для оформления заказа', type: 'checkbox', value: row?.active ? 'true' : '' },
@@ -724,8 +729,8 @@ export default function Workspace() {
         {
           key: 'resource',
           label: boundResource
-            ? 'Ключ ресурса / раздела (из snapshot заказа · курс LMS продукта)'
-            : 'Ключ ресурса / раздела (externalId курса LMS)',
+            ? 'Ключ ресурса / раздела (из snapshot заказа · курс Обучение продукта)'
+            : 'Ключ ресурса / раздела (externalId курса Обучение)',
           required: true,
           value: boundResource,
         },
@@ -734,7 +739,7 @@ export default function Workspace() {
           label: 'Действие',
           type: 'select',
           options: [
-            ['course.view', 'Курс (LMS course.view)'],
+            ['course.view', 'Курс (Обучение course.view)'],
             ['course.enter', 'Курс (alias course.enter)'],
             ['video.play', 'Видео'],
             ['document.view', 'Документ'],
@@ -848,11 +853,12 @@ export default function Workspace() {
 
   return (
     <div className="workspace">
-      <aside className="sidebar">
+      <aside id="crm-navigation" className={mobileMenuOpen ? "sidebar mobile-open" : "sidebar"}>
+        <button type="button" className="sidebar-menu-close" aria-controls="crm-navigation" aria-expanded={mobileMenuOpen} onClick={()=>setMobileMenuOpen(false)}>Закрыть меню</button>
         <div className="wordmark">
           <span className="brandmark small">С</span>
           <div>
-            Соло-PR<small>CRM</small>
+            Соло-PR<small>Клиенты и продажи</small>
           </div>
         </div>
         {portalLinks.length > 0 && (
@@ -900,8 +906,9 @@ export default function Workspace() {
         <button type="button" className="work-today" onClick={goToday}>
           Запустить цепочку
         </button>
-        <nav aria-label="Разделы CRM">
+        <nav aria-label="Разделы Клиенты и продажи">
           {sections.map(([id, label]) => {
+            if (['payments','settings','backups','privacy'].includes(id) && me.role!=='owner') return null;
             const secondary = ['campaigns', 'analytics', 'imports', 'settings'].includes(id);
             return (
               <button
@@ -947,11 +954,12 @@ export default function Workspace() {
         </div>
       </aside>
       <div className="main-area">
-        <header className="topbar staff-chrome" data-staff-chrome="crm" aria-label="Шапка CRM">
+        {!mobileMenuOpen && <button type="button" className="mobile-menu-toggle" aria-controls="crm-navigation" aria-expanded={false} onClick={()=>setMobileMenuOpen(true)}>Открыть меню</button>}
+        <header className="topbar staff-chrome" data-staff-chrome="crm" aria-label="Шапка Клиенты и продажи">
           <div className="staff-chrome__brand">
             <span className="staff-chrome__mark" aria-hidden="true" />
             <div>
-              <p className="staff-chrome__product">CRM</p>
+              <p className="staff-chrome__product">Клиенты и продажи</p>
               <p className="staff-chrome__meta">
                 {sections.find((s) => s[0] === section)?.[1] || 'Обзор'}
                 {' · '}
@@ -1001,7 +1009,7 @@ export default function Workspace() {
                 need not sit above the drawer (that blocked «Закрыть карточку»). */}
             {!detail?.id && (
               <button type="button" className="linkish" onClick={() => goSection('contacts')}>
-                History
+                История
               </button>
             )}
           </nav>
@@ -1009,7 +1017,7 @@ export default function Workspace() {
         <main className="content">
           <div className="page-heading">
             <div>
-              <p className="eyebrow">СОЛО-PR · CRM</p>
+              <p className="eyebrow">Соло-PR · Клиенты и продажи</p>
               <h1>{sections.find((s) => s[0] === section)?.[1]}</h1>
               <p className="muted">{sectionHints[section]}</p>
             </div>
@@ -1050,7 +1058,7 @@ export default function Workspace() {
               {(me.projects || []).length > 0 || projectBoard.length > 0 ? (
                 <>
                   <p>
-                    Сначала выберите проект на доске — клиенты, сделки и конструктор открываются внутри проекта, не как бесконечный inbox.
+                    Выберите проект для работы с клиентами и продажами.
                   </p>
                   <button type="button" className="primary" onClick={() => goSection('home')}>
                     К доске проектов
@@ -1066,22 +1074,22 @@ export default function Workspace() {
               ) : (
                 <>
                   <p>
-                    Аккаунт привязан, но проект ещё не назначен. Запросите назначение проекта или staff у администратора.
+                    Запросите у администратора доступ к нужному проекту.
                   </p>
                   <div className="access-actions">
                     <a className="primary" href={ACCESS_REQUEST.signal} target="_blank" rel="noreferrer">
-                      {ACCESS_REQUEST.label} в SIGNAL
+                      {ACCESS_REQUEST.label} в Сообщения
                     </a>
                   </div>
-                  <p className="fine">
-                    CMS (cms.solo-pr.ru) — сайт платёжных форм, не выдача staff и не сборка цепочек.
-                  </p>
                 </>
               )}
             </div>
           )}
           <>
               {section === 'activity' && <ActivityBoard api={api} me={me}/>}
+              {section === 'backups' && me.role==='owner' && <BackupSettings api={api}/>}
+              {section === 'privacy' && me.role==='owner' && <PrivacyInbox api={api} pid={pid} projects={projectBoard.length?projectBoard:me.projects||[]}/>}
+              {section === 'readiness' && <CourseReadiness api={api} pid={pid} isOwner={me.role==='owner'}/>}
               {section === 'home' && (
                 <ProjectsBoardSection
                   items={projectBoard.length ? projectBoard : me.projects || []}
@@ -1189,11 +1197,11 @@ export default function Workspace() {
                       canEdit={me.role === 'owner' || me.role === 'editor'}
                       onBind={() =>
                         setForm({
-                          title: 'Привязать курс LMS',
+                          title: 'Привязать курс Обучение',
                           fields: [
                             {
                               key: 'course_id',
-                              label: 'Курс LMS · externalId',
+                              label: 'Курс Обучение · externalId',
                               required: true,
                             },
                             { key: 'label', label: 'Подпись (необязательно)' },
@@ -1636,7 +1644,7 @@ export default function Workspace() {
                   </footer>
                 </>
               )}
-              {section === 'products' && <><PriceListSection api={api} pid={pid} isOwner={me.role==='owner'} profiles={contacts}/><details className="panel"><summary>Привязки прежних продуктов к курсам и проектам</summary>{products.map(p=>{const linked:Row[]=Array.isArray(p.course_projects)?p.course_projects:[];return <article key={p.id}><b>{p.name}</b><p>Проект: {linked.find(x=>String(x.project_id)===pid)?.project_name||dashboard?.name}</p>{linked.filter(x=>String(x.project_id)!==pid).length>0&&<p>Также в проектах: {linked.filter(x=>String(x.project_id)!==pid).map(x=>x.project_name).join(', ')}</p>}<p>Курс LMS: {p.config?.course_id||'не привязан'}</p></article>})}</details></>}
+              {section === 'products' && <><PriceListSection api={api} pid={pid} isOwner={me.role==='owner'} profiles={contacts}/><details className="panel"><summary>Привязки прежних продуктов к курсам и проектам</summary>{products.map(p=>{const linked:Row[]=Array.isArray(p.course_projects)?p.course_projects:[];return <article key={p.id}><b>{p.name}</b><p>Проект: {linked.find(x=>String(x.project_id)===pid)?.project_name||dashboard?.name}</p>{linked.filter(x=>String(x.project_id)!==pid).length>0&&<p>Также в проектах: {linked.filter(x=>String(x.project_id)!==pid).map(x=>x.project_name).join(', ')}</p>}<p>Курс Обучение: {p.config?.course_id||'не привязан'}</p></article>})}</details></>}
               {section === 'tasks' && (
                 <section className="panel table-scroll">
                   <table>
@@ -1893,7 +1901,7 @@ export default function Workspace() {
                 />
               )}
               {section === 'chains' && mediaOverlay && (
-                <div className="drawer-layer media-overlay-layer" role="dialog" aria-modal="true" aria-label="Медиатека CRM">
+                <div className="drawer-layer media-overlay-layer" role="dialog" aria-modal="true" aria-label="Медиатека Клиенты и продажи">
                   <button
                     type="button"
                     className="scrim"
@@ -1975,9 +1983,9 @@ export default function Workspace() {
                   {mailStatus && (
                     <div className="direction" style={{ marginBottom: 12 }}>
                       <div>
-                        <b>Почта Mailu</b>
+                        <b>Почта Почта</b>
                         <small>
-                          SMTP/домен: {mailStatus.smtp_configured ? 'настроен' : 'не настроен'} · секреты скрыты · {mailStatus.domain_note}
+                          Почта/домен: {mailStatus.smtp_configured ? 'настроен' : 'не настроен'} · секреты скрыты · {mailStatus.domain_note}
                         </small>
                       </div>
                       <a href={mailStatus.webmail_url || 'https://mail.vodopetov.ru/webmail/'} target="_blank" rel="noreferrer">
@@ -1986,7 +1994,7 @@ export default function Workspace() {
                     </div>
                   )}
                   <p className="muted">
-                    Канал email — через SMTP Outbox. Текст или кружок из медиабанка для мессенджеров. Импорт контакта не подтверждает отправку.
+                    Канал email — через Почта Outbox. Текст или кружок из медиабанка для мессенджеров. Импорт контакта не подтверждает отправку.
                   </p>
                   {mediaAssets.length > 0 && (
                     <p className="fine">
@@ -2088,16 +2096,16 @@ export default function Workspace() {
                     <h2>Тип импорта</h2>
                     <div className="actions" style={{ gap: 8, flexWrap: 'wrap' }}>
                       <button className={importKind === 'clients' ? 'primary' : ''} onClick={() => { setImportKind('clients'); setAudiencePreview(null); }}>
-                        Клиенты (Profile)
+                        Клиенты (карточка)
                       </button>
                       <button className={importKind === 'audience' ? 'primary' : ''} onClick={() => { setImportKind('audience'); setPreview(null); }}>
-                        Аудитория Person+Consent
+                        Аудитория клиент+согласие
                       </button>
                     </div>
                     <p className="fine">
                       {importKind === 'audience'
-                        ? 'IMPORT-101: email/Telegram → Person + ContactPoint + Consent. Без marketing Consent адрес не sendable (send_allowed deny). Массовая отправка не выполняется.'
-                        : 'Классический импорт клиентов в CRM Profile.'}
+                        ? 'Импорт не отправляет сообщения. Для рассылки требуется отдельное согласие.'
+                        : 'Классический импорт клиентов в Клиенты и продажи карточка.'}
                     </p>
                   </section>
                   <section className="panel">
@@ -2131,7 +2139,7 @@ export default function Workspace() {
                         </label>
                         {audiencePreview && (
                           <p className="fine">
-                            Dry-run зафиксировал mode={String(audiencePreview.consent_mode)}. Смена mode/evidence сбрасывает preview — нужен новый dry-run.
+                            проверка зафиксировал mode={String(audiencePreview.consent_mode)}. Смена mode/evidence сбрасывает preview — нужен новый проверка.
                           </p>
                         )}
                       </>
@@ -2175,11 +2183,11 @@ export default function Workspace() {
                         void act(() => (importKind === 'audience' ? previewAudience({}) : previewFile({})))
                       }
                     >
-                      {importKind === 'audience' ? 'Dry-run (подсчёт)' : 'Проверить и сопоставить'}
+                      {importKind === 'audience' ? 'проверка (подсчёт)' : 'Проверить и сопоставить'}
                     </button>
                     <p className="fine">
                       {importKind === 'audience'
-                        ? 'Идемпотентность по email / telegram_id / username. Повтор того же файла не дублирует Person.'
+                        ? 'Идемпотентность по email / telegram_id / username. Повтор того же файла не дублирует клиент.'
                         : 'Имена и username не используются для автоматического слияния. Возможные дубли пропускаются без перезаписи.'}
                     </p>
                   </section>
@@ -2251,7 +2259,7 @@ export default function Workspace() {
                   )}
                   {importKind === 'audience' && audiencePreview && (
                     <section className="panel">
-                      <h2>2. Dry-run результат</h2>
+                      <h2>2. проверка результат</h2>
                       <div className="mapping">
                         {[
                           ['name', 'Имя'],
@@ -2275,7 +2283,7 @@ export default function Workspace() {
                           void act(() => previewAudience(Object.fromEntries(Object.entries(mapping).filter(([, v]) => v))))
                         }
                       >
-                        Обновить dry-run
+                        Обновить проверка
                       </button>
                       <p>
                         Всего: {audiencePreview.counts?.total ?? 0} · persons+{' '}
@@ -2306,7 +2314,7 @@ export default function Workspace() {
                         onClick={() =>
                           void act(async () => {
                             if (audiencePreview.consent_mode !== audienceConsentMode) {
-                              throw new Error('Mode изменился — повторите dry-run');
+                              throw new Error('Настройки изменились — повторите проверку');
                             }
                             const data = new FormData();
                             data.append('consent_mode', audienceConsentMode);
@@ -2321,7 +2329,7 @@ export default function Workspace() {
                           })
                         }
                       >
-                        {audiencePreview.state === 'done' ? 'Партия аудитории записана' : '3. Записать Person + Consent'}
+                        {audiencePreview.state === 'done' ? 'Партия аудитории записана' : '3. Записать клиент + согласие'}
                       </button>
                       {(audiencePreview.errors || []).map((e: Row) => (
                         <p key={e.line} className="fine">
@@ -2399,7 +2407,7 @@ export default function Workspace() {
                           onClick={() =>
                             void act(async () => {
                               const r = await api(`/projects/${pid}/email-connection`, 'POST');
-                              setNotice(r.configured ? 'Email-подключение добавлено' : 'Email-подключение добавлено. Настройте SMTP на сервере.');
+                              setNotice(r.configured ? 'Email-подключение добавлено' : 'Email-подключение добавлено. Настройте Почта на сервере.');
                               await load();
                             })
                           }
@@ -2416,7 +2424,7 @@ export default function Workspace() {
                         <span className={c.active ? 'badge good' : 'badge'}>{c.active ? 'Включено' : 'Выключено'}</span>
                         {c.webhook_preflight && (
                           <small>
-                            webhook: {c.webhook_preflight.ok ? 'ok' : 'не готов'}
+                            приём событий: {c.webhook_preflight.ok ? 'ok' : 'не готов'}
                             {c.last_error ? ` · err: ${c.last_error}` : ''}
                             {typeof c.outbox_pending === 'number' ? ` · outbox pending ${c.outbox_pending}` : ''}
                             {typeof c.outbox_failed_or_unknown === 'number' && c.outbox_failed_or_unknown
@@ -2430,7 +2438,7 @@ export default function Workspace() {
                         )}
                         {c.platform === 'telegram' && c.course_invite_requires_start ? (
                           <small className="muted">
-                            Invite в канал: только после /start у этого бота (любой лид с ContactPoint
+                            Invite в канал: только после /start у этого бота (любой лид с контакт
                             telegram + marketing consent).
                           </small>
                         ) : null}
@@ -2444,11 +2452,11 @@ export default function Workspace() {
                         )}
                       </div>
                     ))}
-                    <h3>Почта Mailu</h3>
+                    <h3>Почта Почта</h3>
                     {mailStatus ? (
                       <div className="direction">
                         <div>
-                          <b>SMTP</b>
+                          <b>Почта</b>
                           <small>{mailStatus.smtp_configured ? 'хост/from заданы' : 'не настроено'} · секреты скрыты</small>
                         </div>
                         <a href={mailStatus.webmail_url} target="_blank" rel="noreferrer">
@@ -2460,8 +2468,8 @@ export default function Workspace() {
                     )}
                     <h3>Настройка компании</h3>
                     <p className="fine">
-                      Согласия (transactional/service/marketing), чеклист Signal welcome/inquiry/access, путь AccessGrant.
-                      Массовая production-отправка не включается.
+                      Согласия (transactional/service/marketing), чеклист Сообщения welcome/inquiry/access, путь право доступа.
+                      Массовая рабочий режим-отправка не включается.
                     </p>
                     {me.role === 'owner' && (
                       <button
@@ -2471,8 +2479,8 @@ export default function Workspace() {
                             const r = await api(`/projects/${pid}/company-setup`, 'POST');
                             setNotice(
                               r.ai_rule_created
-                                ? 'Правила компании применены (AiRule создан). Проверьте Signal seed и AccessGrant path.'
-                                : 'Правила компании обновлены. Signal seed и AccessGrant — по чеклисту.',
+                                ? 'Правила компании применены (правила ответов создан). Проверьте Сообщения seed и право доступа path.'
+                                : 'Правила компании обновлены. Сообщения seed и право доступа — по чеклисту.',
                             );
                           })
                         }
@@ -2485,7 +2493,7 @@ export default function Workspace() {
                       <div className="direction" key={key}>
                         <b>{key.toUpperCase()}</b>
                         <small>
-                          {value === true ? 'Параметры заданы; требуется проверка' : value === 'not_implemented' ? 'Адаптер LMS ещё не реализован' : 'Не настроено'}
+                          {value === true ? 'Параметры заданы; требуется проверка' : value === 'not_implemented' ? 'Адаптер Обучение ещё не реализован' : 'Не настроено'}
                         </small>
                       </div>
                     ))}
@@ -2493,20 +2501,20 @@ export default function Workspace() {
                     {cmsMatrix ? (
                       <>
                         <p className="fine">
-                          SoR ролей: {cmsMatrix.source_of_truth}. Синхронизация: {cmsMatrix.sync}. CMS не
+                          источник ролей: {cmsMatrix.source_of_truth}. Синхронизация: {cmsMatrix.sync}. Сайт не
                           используется для сборки цепочек / медиатеки (только платёжные формы сайта).
                         </p>
                         <ul className="checklist">
                           {(cmsMatrix.checklist || []).map((item: Row) => (
                             <li key={item.id}>
                               <span className={item.done || item.auto ? 'badge good' : 'badge'}>
-                                {item.done ? '✓' : item.auto ? 'CRM' : 'ручн.'}
+                                {item.done ? '✓' : item.auto ? 'Клиенты и продажи' : 'ручн.'}
                               </span>{' '}
                               {item.label}
                             </li>
                           ))}
                         </ul>
-                        <p className="fine">Нет второй матрицы ученика в CRM.</p>
+                        <p className="fine">Нет второй матрицы ученика в Клиенты и продажи.</p>
                       </>
                     ) : (
                       <p className="fine">Чеклист матрицы недоступен</p>
@@ -2613,17 +2621,17 @@ export default function Workspace() {
             ))}
             <h3>Посещения вебинаров (RO)</h3>
             {detail.learning?.available ? (
-              <p>Есть события LMS</p>
+              <p>Есть события Обучение</p>
             ) : (
-              <p className="fine">{detail.learning?.note || 'Пока нет LMS/BBB events.'}</p>
+              <p className="fine">{detail.learning?.note || 'Пока нет Обучение/BBB events.'}</p>
             )}
             <h3>Последний контакт</h3>
             <p>{detail.activities[0]?.outcome || 'Результат ещё не зафиксирован'}</p>
             {detail.person_id && (
               <>
-                <h3>Медиа Signal (soft-ref)</h3>
+                <h3>Медиа Сообщения (soft-ref)</h3>
                 <p className="fine">
-                  Только Registry <code>asset_id</code> — без второй медиатеки CRM. Байты по запросу через
+                  Только Registry <code>asset_id</code> — без второй медиатеки Клиенты и продажи. Байты по запросу через
                   fetch-by-asset_id.
                 </p>
                 <div className="row">
@@ -2649,7 +2657,7 @@ export default function Workspace() {
                               ensure_delivery: false,
                             },
                           );
-                          setNotice('Soft-ref сохранён. Файлы в CRM не загружаются.');
+                          setNotice('Soft-ref сохранён. Файлы в Клиенты и продажи не загружаются.');
                           await refreshDetail();
                         },
                       })
@@ -2818,7 +2826,7 @@ export default function Workspace() {
             <div id="contact-history">
               <h3>История</h3>
               <p className="fine">
-                Переписка и техника по Person: оплаты, доступы, согласия, приглашения, заметки.
+                Переписка и техника по клиент: оплаты, доступы, согласия, приглашения, заметки.
                 Фильтры Всё / Переписка / Техника (VR-452).
               </p>
               <HistoryTimeline detail={detail} api={api} projectId={pid || detail.project_id} />

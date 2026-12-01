@@ -41,6 +41,10 @@ class ServiceSpec(Strict):
     conditions: str = Field(default='', max_length=2000)
     site_course_id: str = Field(default='', max_length=100)
     lms_course_id: str = Field(default='', max_length=200)
+    source_url: str = Field(default='', max_length=500)
+    source_sha256: str = Field(default='', max_length=64)
+    source_date: str = Field(default='', max_length=40)
+    document_resource: str = Field(default='', max_length=200)
     starts_at: str = Field(default='', max_length=80)
     onboarding_text: str = Field(default='', max_length=2000)
     vat_code: int | None = Field(default=None, ge=1, le=12)
@@ -146,6 +150,8 @@ def publish(db,pid,actor,ids,seller):
     for r in rows:
         if any(len(r.payload.get(field,'').strip())<2 for field in ('description','result','duration','unit')):
             raise HTTPException(422,'Заполните состав услуги, результат, единицу и сроки')
+        if 'документ' in r.payload['name'].lower() and not r.payload.get('document_resource'):
+            raise HTTPException(422,'Выберите конкретную папку документов')
         if not r.payload['public'] or not r.payload.get('vat_code') or not r.payload.get('receipt_mode'):
             raise HTTPException(422,'Перед публикацией заполните видимость и налоговые/кассовые настройки')
     from datetime import datetime
@@ -241,7 +247,7 @@ def order_from_offer(db,rev,pub,email,name,key,acceptance,link=None):
         person=person_graph.ensure_person_for_profile(db,profile)
         spec=rev.payload;parts=amounts(spec)
         snapshot={'name':spec['name'],'kind':spec['kind'],'price_minor':spec['price_minor'],'currency':'RUB','source':'service_catalog',
-            'config':{'course_id':spec['lms_course_id'],'site_course_id':spec['site_course_id']},
+            'config':{'course_id':spec['lms_course_id'],'site_course_id':spec['site_course_id'],'document_resource':spec.get('document_resource','')},
             'catalog':{'revision_id':rev.id,'publication_id':pub.id,'publication_hash':pub.sha256,'revision_hash':rev.sha256,'service':spec,'seller':pub.payload['seller'],'offer_text':offer_line(spec),'parts':parts,
                 'source_link_id':link.id if link else '', 'campaign_id':link.campaign_id if link else ''}}
         order=Order(id=uid(),project_id=rev.project_id,profile_id=profile.id,person_id=person.id,product_id=rev.product_id,request_key=key,total_minor=spec['price_minor'],snapshot=snapshot,
@@ -264,6 +270,18 @@ def order_from_offer(db,rev,pub,email,name,key,acceptance,link=None):
                 evidence='catalog:'+order.id+':'+acceptance['marketing_hash'])
     if link and link.recipient_email:link.order_id=order.id
     db.flush()
+    document_resource=rev.payload.get('document_resource','').strip()
+    if document_resource:
+        from app.crm_models import AccessGrant
+        document_grant=db.scalar(select(AccessGrant).where(AccessGrant.order_id==order.id,
+            AccessGrant.resource==document_resource,AccessGrant.capability=='document.view'))
+        if not document_grant:
+            document_grant=AccessGrant(id=uid(),order_id=order.id,resource=document_resource,
+                capability='document.view',min_paid_percent=100)
+            db.add(document_grant);db.flush()
+        financial=balance(db,order)
+        if financial['fully_paid']:
+            integrations.enqueue_access_event(db,kind='access.granted',grant=document_grant,order=order,profile=profile,financial=financial)
     if rev.payload['lms_course_id']:
         from app.crm_models import AccessGrant
         grant=db.scalar(select(AccessGrant).where(AccessGrant.order_id==order.id,AccessGrant.capability=='course.view'))

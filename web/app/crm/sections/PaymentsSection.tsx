@@ -104,7 +104,7 @@ export function PaymentsSection({
       <section className="panel" style={{ gridColumn: '1 / -1' }}>
         <p className="fine">
           Учётные данные Robokassa и ЮKassa можно ввести здесь или в{' '}
-          <a href="#connections">Подключениях</a> — оба пути пишут в один vault и сразу доступны
+          <a href="#connections">Подключениях</a> — оба пути пишут в один подключения и сразу доступны
           обработчикам оплаты. Для ЮKassa заполните здесь настройки чеков и сначала проверьте подключение.
         </p>
       </section>
@@ -146,7 +146,7 @@ export function PaymentsSection({
                   fields,
                   project_id: pid || undefined,
                 });
-                onNotice('Robokassa: сохранено в vault (секреты не показываются)');
+                onNotice('Robokassa: сохранено в подключения (секреты не показываются)');
                 setRk((p) => ({ ...p, login: '', test_password1: '', test_password2: '' }));
                 await afterSave();
               });
@@ -224,7 +224,7 @@ export function PaymentsSection({
           </div>
           <p className="muted">{String(ykStatus.note || '')}</p>
           <dl className="status-dl">
-            <dt>Webhook</dt>
+            <dt>приём событий</dt>
             <dd className="mono">{String(ykStatus.webhook_url || '')}</dd>
             <dt>Создание платежей</dt>
             <dd>{ykStatus.enabled ? '1' : '0'}</dd>
@@ -270,7 +270,7 @@ export function PaymentsSection({
                   onChange={(e) => setYk({ ...yk, secret_key: e.target.value })}
                 />
               </label>
-              <p className="fine">Ключ хранится на сервере и не возвращается в браузер. Пустое поле сохраняет ранее введённый ключ. Подпись webhook вводить не нужно.</p>
+              <p className="fine">Ключ хранится на сервере и не возвращается в браузер. Пустое поле сохраняет ранее введённый ключ. Подпись приём событий вводить не нужно.</p>
               <p className="fine">Нужны shopId и ключ одного магазина для приёма оплат. AgentID шлюза выплат здесь не подходит. Ключ вставляется как есть, без кавычек, обратных слешей и экранирования подчёркиваний. Тестовый магазин определяется ответом ЮKassa.</p>
               <label>Формирование чеков
                 <select aria-label="Формирование чеков" value={yk.receipt_mode} onChange={e => setYk({...yk, receipt_mode: e.target.value})}>
@@ -449,7 +449,7 @@ export function PaymentsSection({
                           const ok = Array.isArray(r.results)
                             ? r.results.some((x: Row) => x.state === 'sent')
                             : false;
-                          onNotice(ok ? 'Тест: доставлено хотя бы в один канал' : 'Тест: канал не ответил (проверьте бот/SMTP)');
+                          onNotice(ok ? 'Тест: доставлено хотя бы в один канал' : 'Тест: канал не ответил (проверьте бот/Почта)');
                         })
                       }
                     >

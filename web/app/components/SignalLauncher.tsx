@@ -13,9 +13,9 @@ const ITEMS:Item[]=[
  {id:'raga',label:'Промо',mark:'ПР',site:'https://raga7.vodopetov.ru/'},
  {id:'wited',label:'wi-ted',mark:'WT',site:'https://wited.familypaper.online/',admin:'https://wited.familypaper.online/'},
  {id:'signal',label:'СИГНАЛ',mark:'СИ',site:'https://signal.vodopetov.ru/',admin:'https://signal.vodopetov.ru/?view=access'},
- {id:'crm',label:'CRM',mark:'CRM',site:'https://crm.solo-pr.ru/crm/',admin:'https://crm.solo-pr.ru/crm/'},
+ {id:'crm',label:'Клиенты и продажи',mark:'Клиенты и продажи',site:'https://crm.solo-pr.ru/crm/',admin:'https://crm.solo-pr.ru/crm/'},
  {id:'ops',label:'Боты / Ops',mark:'Ops',site:'https://voronka.solo-pr.ru/ops/',admin:'https://voronka.solo-pr.ru/ops/'},
- {id:'lms',label:'Обучение',mark:'LMS',site:'https://lms.solo-pr.ru/',admin:'https://lms.solo-pr.ru/'},
+ {id:'lms',label:'Обучение',mark:'Обучение',site:'https://lms.solo-pr.ru/',admin:'https://lms.solo-pr.ru/'},
  {id:'personal',label:'Личный сайт',mark:'СВ',site:'https://vodopetov.ru/',admin:'https://vodopetov.ru/edit/'}
 ];
 

@@ -40,7 +40,7 @@ export function AnalyticsSection({
             <input type="date" value={to} onChange={(e) => onTo(e.target.value)} />
           </label>
         </div>
-        <p className="fine">CSV export — follow-up P2. LMS-стата не фейкается.</p>
+        <p className="fine">CSV export — follow-up P2. Обучение-стата не фейкается.</p>
       </section>
       {!report ? (
         <section className="empty compact">
@@ -97,12 +97,12 @@ export function AnalyticsSection({
             <section className="panel">
               <h2>Обучение (RO)</h2>
               {report.learning?.available ? (
-                <p>Есть события LMS</p>
+                <p>Есть события Обучение</p>
               ) : (
                 <div className="empty compact">
                   <p>{report.learning?.note}</p>
                   <a href={report.learning?.lms_portal || PORTAL_URLS.lms} target="_blank" rel="noreferrer">
-                    Открыть LMS ↗
+                    Открыть Обучение ↗
                   </a>
                 </div>
               )}

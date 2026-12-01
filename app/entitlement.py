@@ -53,16 +53,8 @@ def process_job(db, job: EntitlementJob) -> bool:
         grants = list(db.scalars(select(AccessGrant).where(AccessGrant.order_id == order.id)))
         applied = []
         for grant in grants:
-            expiry = grant.expires_at
-            if expiry and expiry.tzinfo is None:
-                expiry = expiry.replace(tzinfo=timezone.utc)
-            allowed = (
-                order.state == "open"
-                and (not expiry or expiry > now())
-                and financial["paid_minor"] * 100 >= order.total_minor * grant.min_paid_percent
-            )
-            if grant.capability == "certificate.issue":
-                allowed = allowed and financial["fully_paid"] and order.academic_complete
+            from app.access_policy import access_reasons
+            allowed = not access_reasons(order, grant, financial)
             if allowed:
                 integrations.enqueue_access_event(
                     db, kind="access.granted", grant=grant, order=order, profile=profile, financial=financial

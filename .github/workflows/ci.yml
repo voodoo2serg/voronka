@@ -100,7 +100,7 @@ jobs:
       - run: npm ci --prefix web
       - run: PORTAL_BASE=/crm NEXT_PUBLIC_PORTAL=crm npm run --prefix web build
       - run: python -m playwright install --with-deps chromium
-      - run: python -m pytest -q tests/test_editor_browser.py tests/test_crm_browser.py
+      - run: python -m pytest -q tests/test_editor_browser.py tests/test_crm_browser.py tests/test_backup_ui_browser.py tests/test_privacy_inbox_browser.py
 
   frontend:
     runs-on: ubuntu-latest

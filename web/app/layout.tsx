@@ -6,8 +6,8 @@ const portal = process.env.NEXT_PUBLIC_PORTAL || 'crm';
 
 export const metadata: Metadata =
   portal === 'ops'
-    ? { title: 'Соло-PR · Voronka', description: 'Боты, сценарии, рассылки, поддержка и AI' }
-    : { title: 'Соло-PR · CRM', description: 'Клиенты, сделки и платежи' };
+    ? { title: 'Соло-PR · Автоматизация', description: 'Боты, сценарии, рассылки и поддержка' }
+    : { title: 'Соло-PR · Клиенты и продажи', description: 'Клиенты, сделки и платежи' };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (

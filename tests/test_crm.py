@@ -271,6 +271,10 @@ def test_migration_0004_matches_models_and_downgrades(crm):
         'crm_person_timeline_events',
         # VR-454 Connection Vault (0014)
         'crm_connection_vault', 'crm_payment_checkouts',
+        # Added after baseline: catalogue, operator board, backup plans.
+        'crm_catalog_revisions', 'crm_catalog_publications', 'crm_catalog_actions',
+        'crm_inbox_tickets', 'crm_inbox_comments', 'crm_inbox_events',
+        'crm_backup_plans', 'crm_backup_runs',
     }
     later_columns={
         'crm_campaigns': {'asset_id'},
@@ -701,10 +705,10 @@ def test_portal_payment_providers_mail_analytics_and_filters(crm, monkeypatch):
     assert providers['robokassa']['live_ready'] is False or providers['robokassa']['mode'] == 'test'
     assert providers['yookassa']['adapter'] == 'hosted_checkout_v1'
     assert providers['stats']['source'] == 'Payment/Order'
-    # Without shop credentials webhook is 503; with them accepts JSON.
+    # Unsupported notifications are ignored; supported ones require provider verification.
     monkeypatch.delenv('YOOKASSA_SHOP_ID', raising=False)
     monkeypatch.delenv('YOOKASSA_SECRET_KEY', raising=False)
-    assert crm.client.post('/api/crm/yookassa/webhook', json={}).status_code == 503
+    assert crm.client.post('/api/crm/yookassa/webhook', json={}).json()['ignored'] == 'unsupported_event'
     monkeypatch.setenv('YOOKASSA_SHOP_ID', 'shop')
     monkeypatch.setenv('YOOKASSA_SECRET_KEY', 'secret')
     from fastapi import HTTPException

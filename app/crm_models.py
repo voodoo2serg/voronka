@@ -180,6 +180,7 @@ class PaymentCheckout(Base):
     request_key: Mapped[str] = mapped_column(String(100))
     provider: Mapped[str] = mapped_column(String(30), default="yookassa")
     shop_id: Mapped[str] = mapped_column(String(100))
+    connection_id: Mapped[str | None] = mapped_column(ForeignKey("crm_connection_vault.id"), nullable=True)
     request_payload: Mapped[dict] = mapped_column(JSON)
     external_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     confirmation_url: Mapped[str] = mapped_column(Text, default="")

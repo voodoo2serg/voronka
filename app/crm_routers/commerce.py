@@ -366,7 +366,8 @@ def grant_access(oid: str, body: GrantBody, admin=Depends(crm_actor)):
         db.add(row); db.flush(); audit(db, admin, "grant.created", grant_id=row.id)
         profile = db.get(Profile, order.profile_id)
         financial = balance(db, order)
-        threshold_ok = financial["paid_minor"] * 100 >= order.total_minor * row.min_paid_percent
+        from app.access_policy import access_reasons
+        threshold_ok = not access_reasons(order, row, financial)
         if threshold_ok:
             integrations.enqueue_access_event(
                 db, kind="access.granted", grant=row, order=order, profile=profile, financial=financial
@@ -415,15 +416,8 @@ def access(oid: str, resource: str, capability: str, admin=Depends(crm_actor)):
         get_profile(db, admin, order.profile_id)
         grant = db.scalar(select(AccessGrant).where(AccessGrant.order_id == oid, AccessGrant.resource == resource, AccessGrant.capability == capability))
         financial = balance(db, order)
-        reasons = []
-        if not grant: reasons.append("no_grant")
-        if order.state != "open": reasons.append("order_inactive")
-        if grant and grant.expires_at and grant.expires_at.replace(tzinfo=timezone.utc) <= db_now():
-            reasons.append("expired")
-        if grant and financial["paid_minor"] * 100 < order.total_minor * grant.min_paid_percent: reasons.append("payment_required")
-        if capability == "certificate.issue":
-            if not financial["fully_paid"]: reasons.append("full_payment_required")
-            if not order.academic_complete: reasons.append("academic_completion_required")
+        from app.access_policy import access_reasons
+        reasons = access_reasons(order, grant, financial, capability)
         return {"allow": not reasons, "reasons": reasons, "grant": encode(grant) if grant else None, **financial}
 
 
@@ -586,57 +580,13 @@ async def robokassa_result(request: Request):
 
 @router.api_route("/robokassa/fail", methods=["GET", "POST"])
 async def robokassa_fail(request: Request):
-    """FailURL landing — CRM-R9 not_paid staff alert (no money movement; SuccessURL still not SoR).
-
-    Browser redirect is unsigned — never trust OutSum; use stored invoice.amount_minor.
-    """
-    from app import payment_vault
-    from app import staff_alerts
-
-    payment_vault.ensure_runtime(force=True)
+    """Unsigned browser navigation is never evidence of a provider outcome."""
     params = request.query_params if request.method == "GET" else await request.form()
     number = str(params.get("InvId") or params.get("inv_id") or "").strip()
     if not number:
         raise HTTPException(400, "InvId обязателен")
-    with Session.begin() as db:
-        invoice = db.scalar(select(Invoice).where(Invoice.number == number).with_for_update())
-        if not invoice:
-            raise HTTPException(404, "Счёт не найден")
-        if invoice.state == "paid":
-            return {"ok": True, "state": "paid", "ignored": True}
-        if invoice.state != "failed":
-            invoice.state = "failed"
-        amount = int(invoice.amount_minor or 0)
-        order_row = db.get(Order, invoice.order_id)
-        event_key = f"robokassa-fail:{number}"
-        prior = db.scalar(
-            select(ProviderEvent).where(ProviderEvent.provider == "robokassa", ProviderEvent.event_key == event_key)
-        )
-        if not prior:
-            prior = ProviderEvent(
-                id=uid(),
-                provider="robokassa",
-                event_key=event_key,
-                order_id=invoice.order_id,
-                invoice_id=invoice.id,
-                payload_redacted={"InvId": number, "amount_minor": amount, "kind": "fail"},
-                payload_hash=hashlib.sha256(event_key.encode()).hexdigest(),
-                state="processed",
-                verified_at=db_now(),
-                processed_at=db_now(),
-                created_at=db_now(),
-            )
-            db.add(prior)
-        staff_alerts.fire_payment_alerts(
-            db,
-            kind="not_paid",
-            project_id=order_row.project_id if order_row else None,
-            order_id=invoice.order_id,
-            amount_minor=amount,
-            paid=False,
-            provider="robokassa",
-        )
-    return {"ok": True, "state": "failed", "invoice": number}
+    # No lookup, state change, verified event or alert from an unsigned redirect.
+    return {"ok": True, "state": "unverified", "verified": False}
 
 
 @router.get("/orders/{oid}/entitlement-jobs")

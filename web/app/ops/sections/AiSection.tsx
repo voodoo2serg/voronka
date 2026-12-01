@@ -31,7 +31,7 @@ export function AiSection({
     <div>
       <div className="page-heading">
         <div>
-          <h1>AI</h1>
+          <h1>ИИ</h1>
           <p className="muted">Провайдеры и правила. Только draft — без автоответа клиенту.</p>
         </div>
       </div>

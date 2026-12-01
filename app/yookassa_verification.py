@@ -9,11 +9,13 @@ from fastapi import HTTPException
 async def verified_payment(payment_id: str) -> dict:
     if not payment_id or len(payment_id) > 100:
         raise HTTPException(400, "Invalid payment id")
+    from app.merchant_auth import verification_auth
+    auth = verification_auth.get() or (os.environ["YOOKASSA_SHOP_ID"], os.environ["YOOKASSA_SECRET_KEY"])
     try:
         async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
             response = await client.get(
                 "https://api.yookassa.ru/v3/payments/" + quote(payment_id, safe=""),
-                auth=(os.environ["YOOKASSA_SHOP_ID"], os.environ["YOOKASSA_SECRET_KEY"]),
+                auth=auth,
             )
         response.raise_for_status()
         payment = response.json()
@@ -22,7 +24,7 @@ async def verified_payment(payment_id: str) -> dict:
     if not isinstance(payment, dict) or payment.get("id") != payment_id:
         raise HTTPException(502, "Invalid provider response")
     recipient = payment.get("recipient") or {}
-    if not isinstance(recipient, dict) or recipient.get("account_id") != os.environ["YOOKASSA_SHOP_ID"]:
+    if not isinstance(recipient, dict) or recipient.get("account_id") != auth[0]:
         raise HTTPException(403, "Payment shop mismatch")
     return payment
 

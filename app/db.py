@@ -178,3 +178,4 @@ class Task(Base):
 from app import crm_models  # noqa: E402,F401
 from app import catalog_models  # noqa: E402,F401
 from app import inbox_models  # noqa: E402,F401
+from app import backup_models  # noqa: E402,F401

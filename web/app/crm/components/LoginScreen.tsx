@@ -7,9 +7,9 @@ import type { ApiFn } from '../types';
 const IDP_MAIL_COPY = 'Отправили письмо! Проверьте почту!';
 
 const ACCESS_HINTS: Record<string, string> = {
-  need_staff: 'SSO прошёл, но роль CRM ещё не выдана. Запросите доступ — администратор привяжет staff.',
-  need_link: 'Аккаунт SIGNAL есть, привязка к CRM отсутствует. Запросите staff-доступ.',
-  denied: 'Доступ к CRM не разрешён. Запросите выдачу в CMS или SIGNAL.',
+  need_staff: 'Единый вход прошёл, но роль Клиенты и продажи ещё не выдана. Запросите доступ — администратор привяжет служебный .',
+  need_link: 'Аккаунт Сообщения есть, привязка к Клиенты и продажи отсутствует. Запросите служебный доступ.',
+  denied: 'Доступ к Клиенты и продажи не разрешён. Запросите выдачу в Сайт или Сообщения.',
 };
 
 function oidcLoginHref(): string {
@@ -94,7 +94,7 @@ export function LoginScreen({
           <div className="brandmark" role="presentation">
             С
           </div>
-          <p className="eyebrow">СОЛО-PR / CRM</p>
+          <p className="eyebrow">Соло-PR / Клиенты и продажи</p>
           <h1 id="crm-no-access-title">Нет доступа</h1>
           <p className="muted" role="status">
             {ACCESS_HINTS[accessReason]}
@@ -103,7 +103,7 @@ export function LoginScreen({
             {ACCESS_REQUEST.label}
           </a>
           <p className="fine">
-            Доступ staff запрашивается через Signal. CMS (cms.solo-pr.ru) — сайт платёжных форм, не
+            Доступ служебный запрашивается через Сообщения. Сайт (cms.solo-pr.ru) — сайт платёжных форм, не
             конструктор цепочек и не медиатека.
           </p>
           <a className="link" href="/api/crm/oidc/login">
@@ -125,7 +125,7 @@ export function LoginScreen({
         <div className="brandmark" role="presentation">
           С
         </div>
-        <p className="eyebrow">СОЛО-PR / CRM</p>
+        <p className="eyebrow">Соло-PR / Клиенты и продажи</p>
         <h1 id="crm-login-title">{recover ? 'Восстановление' : 'Аварийный вход'}</h1>
         <form
           onSubmit={(e) => {
@@ -201,7 +201,7 @@ export function LoginScreen({
           {recover ? 'Вернуться ко входу' : 'Забыли пароль?'}
         </button>
         <a className="link" href="/api/crm/oidc/login?return_to=%2Fcrm%2F">
-          Войти через Keycloak
+          Войти через Единый вход
         </a>
         {error && <p role="alert" className="error">{error}</p>}
         {notice && (

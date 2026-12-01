@@ -10,7 +10,7 @@ import time
 from datetime import timedelta
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -32,6 +32,44 @@ from app.db import Project, Session, now
 from app.person_graph import address_hash, upsert_contact_point
 
 router = APIRouter()
+
+
+from app.crm_deps import crm_actor,staff_owner
+
+@router.get('/projects/{project_id}/diagnostics/fact/stats')
+def fact_stats(project_id:str,request:Request,admin=Depends(crm_actor)):
+    staff_owner(admin)
+    from app.diagnostic_archive import aggregate
+    with Session() as db:
+        if not db.get(Project,project_id):raise HTTPException(404,'Проект не найден')
+        return aggregate(db,project_id,dict(request.query_params))
+
+
+@router.get('/projects/{project_id}/diagnostics/fact/export.csv')
+def fact_export(project_id:str,request:Request,admin=Depends(crm_actor)):
+    import csv,io
+    from fastapi.responses import Response
+    staff_owner(admin)
+    view=request.query_params.get('view','aggregate')
+    if view not in {'aggregate','facts','components','profiles','all'}:raise HTTPException(422,'Выберите вид выгрузки')
+    if view!='aggregate':
+        from app.diagnostic_archive import structured_export
+        with Session() as db:
+            if not db.get(Project,project_id):raise HTTPException(404,'Проект не найден')
+            content=structured_export(db,project_id,dict(request.query_params),view)
+        return Response(content=content,media_type='text/csv',headers={'Content-Disposition':'attachment; filename="prisma5-crm-'+view+'.csv"','Cache-Control':'no-store','X-Export-Privacy-Notice':'Pseudonymous combinations may identify participants; anonymity is not guaranteed'})
+    data=fact_stats(project_id,request,admin)
+    out=io.StringIO();writer=csv.writer(out)
+    writer.writerow(['Версия','Группа','Показатель','Всего','Заполнено','Среднее','Медиана','Нижний квартиль','Верхний квартиль'])
+    for group in data['groups']:
+        if group['suppressed']:continue
+        for kind in ('axes','components','indicators'):
+            for key,s in group[kind].items():
+                if s.get('suppressed'):continue
+                # Source-controlled IDs are escaped too: never emit spreadsheet formulas.
+                safe=lambda v:"'"+str(v) if str(v).startswith(('=','+','-','@','\t','\r')) else str(v)
+                writer.writerow([safe('/'.join(group['version'][:3])),kind,safe(key),s['total'],s['valid'],s['mean'],s['median'],s['q1'],s['q3']])
+    return Response(content=('\ufeff'+out.getvalue()).encode('utf-8'),media_type='text/csv',headers={'Content-Disposition':'attachment; filename="prisma5-crm-aggregate.csv"','Cache-Control':'no-store'})
 
 
 class Strict(BaseModel):
@@ -127,12 +165,17 @@ def validate_full_record(body: Completion):
         valid = False
     if not valid:
         raise HTTPException(422, "Invalid full diagnostic record")
+    from app.diagnostic_archive import validate_calculation
+    validate_calculation(report)
 
 
 def apply_verification(db, body: Verification):
     link = db.scalar(select(PersonLink).where(PersonLink.service == "solo_pr", PersonLink.native_id == "prisma5:" + body.diagnostic_id))
     if not link:
         raise HTTPException(503, "Completion must be delivered before proof")
+    from app.privacy_guard import assert_allowed
+    for cp in db.scalars(select(ContactPoint).where(ContactPoint.person_id==link.person_id,ContactPoint.channel=='email')):
+        assert_allowed(db,email=cp.normalized_value)
     completed = db.scalar(select(Interaction).where(Interaction.source_service == "solo_pr", Interaction.external_event_key == "prisma5:" + body.diagnostic_id))
     if not completed or completed.project_id != body.project_id:
         raise HTTPException(403, "Diagnostic project differs")
@@ -225,6 +268,9 @@ async def _receive_diagnostic(request: Request):
             db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": lock_key})
         if not db.get(Project, body.project_id):
             raise HTTPException(404, "Project not found")
+        if isinstance(body,Completion):
+            from app.privacy_guard import assert_allowed
+            assert_allowed(db,email=body.contact.email)
         # Existing durable inbox supplies a unique nonce constraint without a new database.
         db.execute(delete(IntegrationInbox).where(IntegrationInbox.source == "prisma_nonce", IntegrationInbox.created_at < now() - timedelta(seconds=601)))
         nonce_key = hashlib.sha256(nonce.encode()).hexdigest()
@@ -238,6 +284,9 @@ async def _receive_diagnostic(request: Request):
         if previous:
             if previous.payload.get("body_hash") != digest:
                 raise HTTPException(409, "Diagnostic identity conflict")
+            if isinstance(body,Completion) and body.report is not None:
+                from app.diagnostic_archive import store
+                store(db,body,previous.payload.get('person_id'))
             return {"diagnostic_id": body.diagnostic_id, "person_id": previous.payload.get("person_id"), "duplicate": True}
         deleted = db.scalar(select(IntegrationInbox).where(IntegrationInbox.source == "solo_pr_prisma", IntegrationInbox.event_key == "prisma5-delete:" + body.diagnostic_id))
         if not isinstance(body, Deletion) and deleted:
@@ -272,6 +321,8 @@ async def _receive_diagnostic(request: Request):
             for match in db.scalars(select(ContactPoint).where(ContactPoint.channel == "email", ContactPoint.address_hash == digest_address, ContactPoint.person_id != person.id).limit(5)):
                 db.add(MergeReview(id=uid(), source_person_id=person.id, target_person_id=match.person_id, reason="Unverified diagnostic email claim", evidence={"source": native, "verified": False}))
         receipt = body.consents.model_dump()
+        from app.diagnostic_archive import store
+        store(db,body,person.id)
         interaction_kind = "diagnostic.archived" if isinstance(body, Snapshot) else "diagnostic.completed"
         db.add(Interaction(id=uid(), person_id=person.id, project_id=body.project_id, kind=interaction_kind, direction="system", channel="web", evidence_status="unverified_claim", source_service="solo_pr", external_event_key=body.event_id, payload={"diagnostic_id": body.diagnostic_id, "methodology_version": body.methodology_version, "cohort": body.cohort, "summary": body.summary.model_dump(), "consent_receipt": receipt, "report": body.report, "retention": "no_automatic_expiry", "marketing_permission": "not_granted_without_address_proof"}))
         db.add(IntegrationInbox(id=uid(), source="solo_pr_prisma", event_key=body.event_id, kind=body.kind, payload={"body_hash": digest, "person_id": person.id, "diagnostic_id": body.diagnostic_id, "project_id": body.project_id}, state="applied"))

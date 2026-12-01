@@ -37,16 +37,16 @@ function secretFieldsFor(type: string): { key: string; label: string }[] {
     case 'telegram_bot':
       return [
         { key: 'bot_token', label: 'Токен бота' },
-        { key: 'webhook_secret', label: 'Webhook secret (пусто = авто)' },
+        { key: 'webhook_secret', label: 'приём событий secret (пусто = авто)' },
       ];
     case 'max_bot':
       return [
         { key: 'token', label: 'Токен' },
-        { key: 'webhook_secret', label: 'Webhook secret (пусто = авто)' },
+        { key: 'webhook_secret', label: 'приём событий secret (пусто = авто)' },
       ];
     case 'email_smtp':
       // Rotate only — create goes through «Новая почта» (no owner SMTP form).
-      return [{ key: 'smtp_password', label: 'SMTP пароль / app-token' }];
+      return [{ key: 'smtp_password', label: 'Почта пароль / app-token' }];
     case 'robokassa':
       return [
         { key: 'test_password1', label: 'Тест пароль #1' },
@@ -72,7 +72,7 @@ function metaFieldsFor(type: string): { key: string; label: string }[] {
       return [
         { key: 'invite_url', label: 'Invite URL' },
         { key: 'chat_id', label: 'chat_id (опц.)' },
-        { key: 'linked_bot_vault_id', label: 'ID бота из vault (опц.)' },
+        { key: 'linked_bot_vault_id', label: 'ID бота из подключения (опц.)' },
       ];
     case 'robokassa':
       return [
@@ -184,7 +184,7 @@ export function ConnectionsVaultSection({
         </div>
         <p className="fine">
           Боты, почта, каналы и кассы проекта. Почту создавайте кнопкой «Новая почта» на доменах{' '}
-          {mailDomains.join(' / ')} — SMTP host/port/пароль не нужны. Секреты только как ••••last4.
+          {mailDomains.join(' / ')} — Почта host/port/пароль не нужны. Секреты только как ••••конец ключа.
         </p>
         <label>
           Тип
@@ -234,9 +234,9 @@ export function ConnectionsVaultSection({
                         href={voronkaOpsBotsHref(pid)}
                         target="_blank"
                         rel="noreferrer"
-                        title="Открыть ops → Боты (Activate webhook)"
+                        title="Открыть ops → Боты (Activate приём событий)"
                       >
-                        Активировать webhook
+                        Активировать приём событий
                       </a>
                     )}
                     {isOwner && (
@@ -284,7 +284,7 @@ export function ConnectionsVaultSection({
             </button>
           </div>
           <p className="fine">
-            Создаёт ящик в Mailu и подключение From для конструктора. Host, порт и пароль подставляет
+            Создаёт ящик в Почта и подключение From для конструктора. Host, порт и пароль подставляет
             платформа — вводить их не нужно.
           </p>
           <form
@@ -347,7 +347,7 @@ export function ConnectionsVaultSection({
             </button>
           </div>
           <p className="fine">
-            Для почты используйте «Новая почта». Здесь — боты, каналы и кассы (без SMTP-форм).
+            Для почты используйте «Новая почта». Здесь — боты, каналы и кассы (без Почта-форм).
           </p>
           <form
             className="creds-form"

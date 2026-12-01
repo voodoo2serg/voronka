@@ -151,7 +151,7 @@ def test_work_today_paint_and_signal_actions():
     assert "lmsOpenCourseHref" in portals_ts or "/open" in portals_ts
     assert "Из медиатеки" in ctor
     assert "Медиатека" in ctor
-    assert "Открыть в Signal" in ctor
+    assert "Открыть в Сообщения" in ctor
     assert "onOpenMediaLibrary" in ctor
     assert "Набрать корзину в CMS" not in ctor
     assert "Корзина CMS" not in ctor

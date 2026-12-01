@@ -29,8 +29,8 @@ function stageFromInteraction(ix: Row): Pick<HistoryItem, 'stage' | 'stageLabel'
     const sandbox = Boolean(payload.sandbox);
     return {
       stage: 'pay',
-      stageLabel: sandbox ? 'Оплата · sandbox' : 'Оплата',
-      title: sandbox ? 'Sandbox-оплата зафиксирована' : 'Оплата зафиксирована',
+      stageLabel: sandbox ? 'Оплата · тестовый режим' : 'Оплата',
+      title: sandbox ? 'тестовый режим-оплата зафиксирована' : 'Оплата зафиксирована',
       letter: false,
     };
   }
@@ -99,7 +99,7 @@ function stageFromApiRow(row: Row): HistoryItem {
   let letter = false;
   if (kind === 'deal.paid' || ref.sandbox != null) {
     stage = 'pay';
-    stageLabel = ref.sandbox ? 'Оплата · sandbox' : 'Оплата';
+    stageLabel = ref.sandbox ? 'Оплата · тестовый режим' : 'Оплата';
   } else if (kind.startsWith('access.') || kind === 'course.access_granted') {
     stage = 'access';
     stageLabel = 'Доступ';
@@ -302,7 +302,7 @@ export function HistoryTimeline({
       {loading && <p className="fine">Загрузка…</p>}
       {error && <p className="fine error">{error}</p>}
       {!loading && !error && !items.length && (
-        <p className="fine">История пуста — sandbox-оплата и письма появятся здесь как стадии.</p>
+        <p className="fine">История пуста — тестовый режим-оплата и письма появятся здесь как стадии.</p>
       )}
       {items.map((item) => (
         <article

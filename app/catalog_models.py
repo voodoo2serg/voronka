@@ -1,5 +1,5 @@
 """Additive service catalogue. Published documents and order terms are append-only."""
-from sqlalchemy import String, Integer, JSON, ForeignKey, DateTime, UniqueConstraint, Text
+from sqlalchemy import String, Integer, BigInteger, JSON, ForeignKey, DateTime, UniqueConstraint, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from datetime import datetime
 from app.db import Base, now
@@ -14,7 +14,7 @@ class CatalogRevision(Base):
     version: Mapped[int] = mapped_column(Integer)
     payload: Mapped[dict] = mapped_column(JSON)
     sha256: Mapped[str] = mapped_column(String(64))
-    actor_id: Mapped[int] = mapped_column(Integer)
+    actor_id: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -27,7 +27,7 @@ class CatalogPublication(Base):
     payload: Mapped[dict] = mapped_column(JSON)
     sha256: Mapped[str] = mapped_column(String(64))
     state: Mapped[str] = mapped_column(String(30), default="pending")
-    actor_id: Mapped[int] = mapped_column(Integer)
+    actor_id: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -69,7 +69,12 @@ class CatalogAction(Base):
     request_key: Mapped[str] = mapped_column(String(100))
     payload: Mapped[dict] = mapped_column(JSON)
     state: Mapped[str] = mapped_column(String(30), default="prepared")
+    connection_id: Mapped[str | None] = mapped_column(ForeignKey("crm_connection_vault.id"), nullable=True)
+    next_poll_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    poll_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    poll_error: Mapped[str] = mapped_column(String(120), default="")
+
     external_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     evidence: Mapped[dict] = mapped_column(JSON, default=dict)
-    actor_id: Mapped[int] = mapped_column(Integer)
+    actor_id: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

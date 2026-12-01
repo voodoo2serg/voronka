@@ -35,8 +35,8 @@ def eligible(db,email):
         for order in db.scalars(select(Order).where(Order.profile_id==profile.id,Order.state=='open',Order.academic_complete.is_(True))):
             if not balance(db,order)['fully_paid']:continue
             for grant in db.scalars(select(AccessGrant).where(AccessGrant.order_id==order.id,AccessGrant.capability=='certificate.issue')):
-                expiry=grant.expires_at
-                if expiry and expiry.replace(tzinfo=expiry.tzinfo or timezone.utc)<=now():continue
+                from app.access_policy import access_reasons
+                if access_reasons(order,grant,balance(db,order)):continue
                 found.append((profile,order,grant))
     return found
 
@@ -52,7 +52,9 @@ def issue(db,email,course_id,full_name):
     db.scalar(select(Person).where(Person.id==profile.person_id).with_for_update())
     db.scalar(select(Order).where(Order.id==order.id).with_for_update())
     db.refresh(order)
-    if order.state!='open' or not order.academic_complete or not balance(db,order)['fully_paid']:
+    from app.access_policy import access_reasons
+    db.refresh(grant)
+    if access_reasons(order,grant,balance(db,order)):
         raise HTTPException(409,'Право на сертификат изменилось; обратитесь к организатору')
     key='certificate:'+hashlib.sha256((profile.person_id+':'+course_id).encode()).hexdigest()
     prior=db.scalar(select(IntegrationInbox).where(IntegrationInbox.source=='certificates',IntegrationInbox.event_key==key))

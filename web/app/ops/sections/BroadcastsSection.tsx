@@ -37,7 +37,7 @@ export function BroadcastsSection({
       <div className="page-heading">
         <div>
           <h1>Рассылки</h1>
-          <p className="muted">Мгновенные мессенджер-blasts. Email newsletter — в CRM.</p>
+          <p className="muted">Мгновенные мессенджер-blasts. Email newsletter — в Клиенты и продажи.</p>
         </div>
       </div>
       <div className="two-column">

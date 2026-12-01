@@ -22,9 +22,9 @@ const BREAK_GLASS_CLICKS = 5;
 const BREAK_GLASS_WINDOW_MS = 2800;
 
 const ACCESS_HINTS: Record<string, string> = {
-  need_staff: 'SSO прошёл, но роль ops/CRM ещё не выдана. Запросите доступ.',
-  need_link: 'Аккаунт SIGNAL есть, привязка к Voronka отсутствует. Запросите staff-доступ.',
-  denied: 'Доступ к ops не разрешён. Запросите выдачу в CMS или SIGNAL.',
+  need_staff: 'Единый вход прошёл, но роль ops/Клиенты и продажи ещё не выдана. Запросите доступ.',
+  need_link: 'Аккаунт Сообщения есть, привязка к Автоматизация отсутствует. Запросите служебный доступ.',
+  denied: 'Доступ к ops не разрешён. Запросите выдачу в Сайт или Сообщения.',
 };
 
 function opsRecoveryHref(recoveryPath: string): string {
@@ -156,7 +156,7 @@ export function LoginScreen({
           <div className="brandmark" role="presentation">
             В
           </div>
-          <p className="eyebrow">СОЛО-PR / VORONKA</p>
+          <p className="eyebrow">Соло-PR / Автоматизация</p>
           <h1 id="ops-no-access-title">Нет доступа</h1>
           <p className="muted" role="status">
             {ACCESS_HINTS[accessReason]}
@@ -165,7 +165,7 @@ export function LoginScreen({
             {ACCESS_REQUEST.label}
           </a>
           <p className="fine">
-            Доступ staff запрашивается через Signal. CMS — сайт платёжных форм, не конструктор и не
+            Доступ служебный запрашивается через Сообщения. Сайт — сайт платёжных форм, не конструктор и не
             медиатека. Ops — только owner/editor.
           </p>
           <button
@@ -201,7 +201,7 @@ export function LoginScreen({
         >
           В
         </div>
-        <p className="eyebrow">СОЛО-PR / VORONKA</p>
+        <p className="eyebrow">Соло-PR / Автоматизация</p>
         <h1 id="ops-login-title">Вход</h1>
         {ssoEnabled && (
           <div className="auth-ctas">

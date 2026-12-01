@@ -573,7 +573,7 @@ export function ActionConstructorSection({
               onClick={() => openMediaOverlay(node.id)}
             >
               <b>Медиатека</b>
-              <small>Файл из Signal (SSO)</small>
+              <small>Файл из Сообщения (Единый вход)</small>
             </button>
             <a
               href={squareMediaUrl}
@@ -585,8 +585,8 @@ export function ActionConstructorSection({
                 openSignalMedia(node.id);
               }}
             >
-              <b>Открыть в Signal</b>
-              <small>SSO · вернуться в квадрат</small>
+              <b>Открыть в Сообщения</b>
+              <small>Единый вход · вернуться в квадрат</small>
             </a>
             {kindHasActionDetails(node.kind) && (
               <button
@@ -650,7 +650,7 @@ export function ActionConstructorSection({
               }}
               onClick={(e) => e.stopPropagation()}
             >
-              <option value="">Ящик из vault…</option>
+              <option value="">Ящик из подключения…</option>
               {vaultEmail.map((v) => (
                 <option key={String(v.id)} value={String(v.id)}>
                   {String(v.label)}
@@ -688,7 +688,7 @@ export function ActionConstructorSection({
               }}
               onClick={(e) => e.stopPropagation()}
             >
-              <option value="">Telegram-бот из vault…</option>
+              <option value="">Telegram-бот из подключения…</option>
               {vaultMessaging.map((v) => (
                 <option key={String(v.id)} value={String(v.id)}>
                   {String(v.label)} · {String(v.type_label || v.type)}
@@ -736,7 +736,7 @@ export function ActionConstructorSection({
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <option value="">Платёж из vault…</option>
+            <option value="">Платёж из подключения…</option>
             {vaultPayment.map((v) => (
               <option key={String(v.id)} value={String(v.id)}>
                 {String(v.label)} · {String(v.type_label || v.type)}
@@ -858,7 +858,7 @@ export function ActionConstructorSection({
             отправители подключаются позже. <b>+</b> справа — тип шага; <b>+</b> сверху — текст / медиатека /
             детали; снизу и справа — ящик / бот из Подключений.{' '}
             <a href={mediaUrl} target="_blank" rel="noopener noreferrer">
-              Открыть в Signal
+              Открыть в Сообщения
             </a>
           </p>
 
@@ -937,7 +937,7 @@ export function ActionConstructorSection({
           <div className="constructor-dryrun">
             <h3>Проверить</h3>
             <p className="fine">
-              Реальная тестовая отправка на указанные адреса через Mailu SMTP и Telegram-бот из Подключений.
+              Реальная тестовая отправка на указанные адреса через Почта Почта и Telegram-бот из Подключений.
             </p>
             <label>
               Email
@@ -1050,7 +1050,7 @@ export function ActionConstructorSection({
             <div className="constructor-channels" data-testid="constructor-vault-channels">
               <h3>Каналы из Подключений</h3>
               <p className="fine">
-                Ящики и Telegram-боты из Connection Vault. Пустой список не блокирует цепочку — выберите
+                Ящики и Telegram-боты из Connection подключения. Пустой список не блокирует цепочку — выберите
                 отправителя на квадрате позже.
               </p>
               {!vaultEmail.length && !vaultMessaging.length ? (
@@ -1318,7 +1318,7 @@ export function ActionConstructorSection({
                     )}
                     {vaultMessaging.length > 0 && onOpenConnections && (
                       <p className="fine">
-                        Webhook бота:{' '}
+                        приём событий бота:{' '}
                         <button type="button" className="link" onClick={onOpenConnections}>
                           Activate в Подключениях
                         </button>
@@ -1369,7 +1369,7 @@ export function ActionConstructorSection({
                 )}
 
                 {needsChannel ? null : (
-                  <p className="fine">Текст — в поле «Сообщение»; файлы — из медиатеки (CRM или Signal SSO).</p>
+                  <p className="fine">Текст — в поле «Сообщение»; файлы — из медиатеки (Клиенты и продажи или Сообщения Единый вход).</p>
                 )}
 
                 {current?.media_asset_id ? (
@@ -1396,7 +1396,7 @@ export function ActionConstructorSection({
                       if (current) openSignalMedia(current.id);
                     }}
                   >
-                    Открыть в Signal
+                    Открыть в Сообщения
                   </a>
                 </div>
               </div>

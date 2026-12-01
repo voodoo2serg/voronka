@@ -5,7 +5,7 @@ export const sections: [string, string][] = [
   ['support', 'Поддержка'],
   ['automations', 'Автоматизации'],
   ['media', 'Медиа'],
-  ['ai', 'AI'],
+  ['ai', 'ИИ'],
 ];
 
 export const sectionHints: Record<string, string> = {
