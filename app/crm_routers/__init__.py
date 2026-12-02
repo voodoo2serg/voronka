@@ -33,10 +33,12 @@ from app.crm_routers.course_launch import router as course_launch_router
 from app.crm_routers.solo_pr_staff import router as solo_pr_staff_router
 from app.crm_routers.launch_readiness import router as launch_readiness_router
 from app.crm_routers.backup_settings import router as backup_settings_router
+from app.crm_routers.access_admin import router as access_admin_router
 
 def build_router() -> APIRouter:
     router = APIRouter(prefix="/api/crm", tags=["CRM"])
     router.include_router(auth_staff_router)
+    router.include_router(access_admin_router)
     router.include_router(oidc_staff_router)
     router.include_router(projects_board_router)
     router.include_router(action_chains_router)
