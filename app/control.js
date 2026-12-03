@@ -5,9 +5,9 @@ const home = script?.dataset.home;
 const root = document.createElement('main');
 document.body.append(root);
 const shadow = root.attachShadow({mode:'open'});
-let meta, caps=[], scope, tab='memory', epoch=0, timer;
+let meta, caps=[], scope, tab='memory', epoch=0, timer, builderId=null;
 const labels={candidate:'Предложено',review:'На проверке',approved:'Утверждено',rejected:'Отклонено',revoked:'Не используется',READY:'Готов',QUARANTINED:'Не прошёл проверку',STAGED:'Ожидает проверки',PENDING:'Публикуется',ACTIVE:'Опубликован',REVOKED:'Не используется',CREATED:'Создано',PLANNING:'Подготовка',VALIDATING:'Проверка',SIMULATING:'Предпросмотр',APPROVAL:'Ждёт подтверждения',RUNNING:'Выполняется',VERIFYING:'Проверка результата',COMPLETED:'Готово',FAILED:'Ошибка',BLOCKED:'Приостановлено',PARTIAL:'Выполнено частично',CANCELLED:'Остановлено'};
-const errors={capability_required:'Недостаточно прав.',version_conflict:'Данные изменились. Обновите список.',agent_test_required:'Сначала завершите проверку этой версии помощника.',knowledge_not_configured:'Подключите сервис знаний в настройках.',storage_probe_failed:'Не удалось проверить доступ к хранилищу.',knowledge_probe_failed:'Не удалось проверить сервис знаний.',storage_not_configured:'Подключите хранилище в настройках.',encryption_not_configured:'Администратору сервера нужно подключить защиту данных.',scanner_not_configured:'Проверка файлов ещё не подключена.',scanner_unavailable:'Проверка файлов временно недоступна.',context_limit:'Для текущей модели нужно сократить вопрос или обязательные заметки.',knowledge_not_ready:'Материалы ещё не готовы к использованию.',invalid_request:'Проверьте заполненные поля.',parent_not_running:'Задание уже остановлено.'};
+const errors={builder_connections_required:'Администратору нужно подключить тестовые проекты CRM и Signal.',simulate_current_plan:'Сначала проверьте текущий план.',approval_stale:'Настройки изменились. Нужно повторное согласование.',plan_or_policy_changed:'План или настройки изменились. Подготовьте новый черновик.',native_builder_denied:'Не удалось подтвердить права или версию черновика в CRM/Signal.',approval_required:'Сначала согласуйте текущий план.',only_inactive_email_draft_supported:'Сейчас доступны только учебные email-цепочки без отправки.',builder_busy:'Дождитесь подготовки предыдущего черновика.',capability_required:'Недостаточно прав.',version_conflict:'Данные изменились. Обновите список.',agent_test_required:'Сначала завершите проверку этой версии помощника.',knowledge_not_configured:'Подключите сервис знаний в настройках.',storage_probe_failed:'Не удалось проверить доступ к хранилищу.',knowledge_probe_failed:'Не удалось проверить сервис знаний.',storage_not_configured:'Подключите хранилище в настройках.',encryption_not_configured:'Администратору сервера нужно подключить защиту данных.',scanner_not_configured:'Проверка файлов ещё не подключена.',scanner_unavailable:'Проверка файлов временно недоступна.',context_limit:'Для текущей модели нужно сократить вопрос или обязательные заметки.',knowledge_not_ready:'Материалы ещё не готовы к использованию.',invalid_request:'Проверьте заполненные поля.',parent_not_running:'Задание уже остановлено.'};
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function field(label,type='text',value=''){const wrap=el('label',label);const input=type==='textarea'?el('textarea'):el('input');if(type!=='textarea')input.type=type;input.value=value;wrap.append(input);return [wrap,input];}
 function button(text,run,cls=''){const node=el('button',text,cls);node.type='button';node.onclick=async()=>{if(node.disabled)return;node.disabled=true;try{await run();}catch(e){notify(e.message,true);}finally{node.disabled=false;}};return node;}
@@ -41,8 +41,9 @@ function shell(){
  document.body.style.margin='0';document.body.style.background='#fdf5e6';
  shadow.getElementById('home').href=home||'/';
  const [wrap,project]=select('Проект',meta.scopes.map(x=>[x.id,x.name]),scope);shadow.getElementById('project').append(wrap);
- project.onchange=async()=>{scope=project.value;epoch++;clearTimeout(timer);shadow.getElementById('content').replaceChildren();shadow.querySelector('nav').replaceChildren();try{caps=(await call('status')).capabilities;tab='memory';shell();await render();}catch(e){notify(e.message,true);}};
+ project.onchange=async()=>{scope=project.value;builderId=null;epoch++;clearTimeout(timer);shadow.getElementById('content').replaceChildren();shadow.querySelector('nav').replaceChildren();try{caps=(await call('status')).capabilities;tab='memory';shell();await render();}catch(e){notify(e.message,true);}};
  const tabs=[['memory','Заметки'],['history','Переписка'],['jobs','Задания']];
+ if(caps.includes('builder.write'))tabs.unshift(['builder','Конструктор']);
  if(caps.includes('knowledge.manage'))tabs.push(['knowledge','Материалы']);
  if(caps.includes('hub.manage'))tabs.push(['agents','Помощники'],['settings','Настройки']);
  if(caps.includes('inspect'))tabs.push(['inspect','Разбор ответа']);
@@ -52,7 +53,7 @@ async function render(){
  clearTimeout(timer);notify('');const content=shadow.getElementById('content');content.replaceChildren();
  for(const b of shadow.querySelectorAll('nav button'))b.classList.toggle('active',b.dataset.tab===tab);
  const target=el('div');content.append(target);
- try{await ({memory,history,jobs,knowledge,agents,settings,inspect}[tab]||memory)(target);}catch(e){notify(e.message,true);}
+ try{await ({builder,memory,history,jobs,knowledge,agents,settings,inspect}[tab]||memory)(target);}catch(e){notify(e.message,true);}
 }
 async function memory(target){
  target.append(el('h2','Заметки для следующих ответов'));
@@ -181,4 +182,57 @@ async function inspect(target){
  cid.onchange=refresh;await refresh();
  target.append(button('Открыть разбор',async()=>{if(!jid.value)throw Error('Сначала получите ответ помощника.');const data=await call('trace.get',{include_payload:details.checked},jid.value);output.textContent=JSON.stringify(data,null,2);}),output);
 }
+
+async function builder(target){
+ target.append(el('h2','Конструктор email-цепочки'));
+ const list=await call('builder.list');
+ if(!builderId){
+  const [w,request]=field('Что нужно подготовить','textarea');request.maxLength=200;
+  const [cw,count]=select('Количество писем',[['','Определить по запросу'],['1','1'],['2','2'],['3','3']]);
+  const [dw,delay]=field('Интервал между письмами (минут)','number');delay.min='0';delay.max='43200';delay.step='1';
+  const [confirmw,confirmed]=check('Это учебный пример без персональных данных');
+  target.append(w,cw,dw,confirmw,button('Подготовить черновик',async()=>{
+   if(!confirmed.checked)throw Error('Подтвердите учебный пример.');
+   const data={request:request.value,synthetic_confirmed:true};
+   if(count.value)data.count=Number(count.value);if(delay.value!=='')data.delay_seconds=Number(delay.value)*60;
+   const result=await call('builder.create',data);
+   if(result.needs_input){if(result.count)count.value=String(result.count);if(result.delay_seconds!==null)delay.value=String(result.delay_seconds/60);notify(result.questions.join(' '));return;}
+   builderId=result.id;await render();
+  },'accent'));
+  for(const item of list.items){const c=card(item.title);c.append(button('Открыть',async()=>{builderId=item.id;await render();}));target.append(c);}
+  return;
+ }
+ const current=await call('builder.get',{},builderId);
+ const states={GENERATING:'Готовлю черновики',DRAFT:'Черновик готов',SIMULATED:'Проверено без отправки',APPROVED:'Согласовано',SAVED:'Сохранено в CRM и Signal',PARTIAL:'Сохранено частично',BLOCKED:'Подготовка остановлена',CANCELLED:'Остановлено',COMPENSATED:'Подготовка отменена'};
+ target.append(button('К списку',async()=>{builderId=null;await render();}),el('p',states[current.state]||'Подготовка'),el('p','Учебная цепочка. Письма не отправляются.','muted'));
+ const editable=['DRAFT','SIMULATED','APPROVED'].includes(current.state);
+ const draft=structuredClone(current.spec);const inputs=[];
+ for(let i=0;i<draft.steps.length;i++){
+  const step=draft.steps[i],c=card('Письмо '+(i+1));
+  const [sw,subject]=field('Тема письма '+(i+1),'text',step.subject),[bw,body]=field('Текст письма '+(i+1),'textarea',step.body);
+  const [dw,delay]=field('Пауза перед письмом '+(i+1)+' (минут)','number',step.delay_seconds/60);delay.min='0';delay.max='43200';delay.step='1';
+  subject.maxLength=150;body.maxLength=1000;subject.disabled=!editable;body.disabled=!editable;delay.disabled=!editable||i===0;
+  inputs.push({subject,body,delay});c.append(sw,bw,dw);target.append(c);
+ }
+ const actions=el('div',undefined,'actions');
+ if(editable)actions.append(button('Сохранить правки',async()=>{draft.steps=draft.steps.map((s,i)=>({...s,subject:inputs[i].subject.value,body:inputs[i].body.value,delay_seconds:i===0?0:Number(inputs[i].delay.value)*60}));await call('builder.edit',draft,builderId,current.revision);await render();}));
+ if(['DRAFT','SIMULATED'].includes(current.state))actions.append(button('Проверить без отправки',async()=>{await call('builder.simulate',{},builderId,current.revision);await render();},'accent'));
+ if(caps.includes('hub.manage')){
+  if(current.state==='SIMULATED')actions.append(button('Согласовать этот план',async()=>{await call('builder.approve',{},builderId,current.revision);await render();},'accent'));
+  if(['APPROVED','PARTIAL'].includes(current.state))actions.append(button(current.state==='PARTIAL'?'Проверить и продолжить':'Сохранить в CRM и Signal',async()=>{await call('builder.execute',{},builderId,current.revision);await render();},'accent'));
+  if(['SAVED','PARTIAL'].includes(current.state)||(current.state==='CANCELLED'&&current.results.length))actions.append(button('Отменить подготовку',async()=>{await call('builder.compensate',{},builderId,current.revision);await render();}));
+ }
+ if(!['SAVED','CANCELLED','COMPENSATED'].includes(current.state))actions.append(button('Остановить',async()=>{await call('builder.cancel',{},builderId);await render();}));
+ target.append(actions);
+ if(current.simulation){
+  const report=card('Проверка цепочки');
+  const names={registration:'Регистрация',reminder_clock:'Интервалы между письмами',unsubscribe:'Отписка',human_handoff:'Передача человеку',delivery_failure:'Ошибка доставки',duplicate_registration:'Повторная регистрация',payment:'Оплата'};
+  const values={COMPLETED:'Пройдено',STOPPED:'Цепочка остановлена',FAILED:'Ошибка обработана',DEDUPLICATED:'Дубль не создан',NOT_APPLICABLE:'В этой цепочке не используется'};
+  for(const [key,result] of Object.entries(current.simulation.cases))report.append(el('p',(names[key]||'Проверка')+': '+(values[result.state]||'Проверено')));
+  target.append(report);
+ }
+ for(const item of current.results){const c=card(item.service==='signal'?'Черновики писем в Signal':'Тестовая версия в CRM');if(item.url){const a=el('a','Посмотреть');a.href=item.url;a.target='_blank';a.rel='noopener';c.append(a);}target.append(c);}
+ if(current.state==='GENERATING')timer=setTimeout(()=>{if(tab==='builder')render();},1500);
+}
+
 if(base?.startsWith('/api/'))boot();

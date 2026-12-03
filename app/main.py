@@ -20,8 +20,8 @@ app.include_router(media_router)
 from app.crm_api import router as crm_router
 app.include_router(crm_router)
 from app.crm_routers.ai_hub import router as ai_hub_router
-app.include_router(ai_hub_router)
 from app.crm_routers.hub_builder import router as hub_builder_router
+app.include_router(ai_hub_router)
 app.include_router(hub_builder_router)
 
 try:
