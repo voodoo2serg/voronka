@@ -110,15 +110,17 @@ def headers(key, host, actor, workspace, scope_id, capabilities, method, path, r
 
 
 async def forward(url, method, path, body, signed, content_type="application/json", limit=262144):
-    async with httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=30) as client:
-        async with client.stream(method, url.rstrip("/") + path, content=body,
-                                 headers={**signed, "content-type": content_type}) as result:
-            raw = bytearray()
-            async for chunk in result.aiter_bytes():
-                raw.extend(chunk)
-                if len(raw) > limit:
-                    raise HTTPException(503, "Слишком большой ответ")
-            return httpx.Response(result.status_code, content=bytes(raw), headers=result.headers)
+    async with (
+        httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=30) as client,
+        client.stream(method, url.rstrip("/") + path, content=body,
+                      headers={**signed, "content-type": content_type}) as result,
+    ):
+        raw = bytearray()
+        async for chunk in result.aiter_bytes():
+            raw.extend(chunk)
+            if len(raw) > limit:
+                raise HTTPException(503, "Слишком большой ответ")
+        return httpx.Response(result.status_code, content=bytes(raw), headers=result.headers)
 
 
 def ensure_success(response):
