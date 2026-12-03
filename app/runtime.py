@@ -378,6 +378,10 @@ def _execute_llm_reply(db, run, identity, contact, node, key, state, connection)
 
 def advance(db, run, identity):
     graph = db.get(Version, run.version_id).graph
+    if graph.get("hub_test_only"):
+        run.status="blocked"
+        event(db,"hub_builder.activation_denied",run_id=run.id)
+        return
     state = dict(run.state)
     contact = db.get(Contact, identity.contact_id)
     from app.db import Connection

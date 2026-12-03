@@ -15,7 +15,7 @@ from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 VERSION = "g2-host-bridge-1"
-BASE_CAPS = ("chat", "history.export", "memory.write")
+BASE_CAPS = ("builder.write", "chat", "history.export", "memory.write")
 ADMIN_CAPS = (*BASE_CAPS, "memory.review", "knowledge.manage", "hub.manage", "inspect")
 
 

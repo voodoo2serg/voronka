@@ -21,6 +21,8 @@ from app.crm_api import router as crm_router
 app.include_router(crm_router)
 from app.crm_routers.ai_hub import router as ai_hub_router
 app.include_router(ai_hub_router)
+from app.crm_routers.hub_builder import router as hub_builder_router
+app.include_router(hub_builder_router)
 
 try:
     from app import payment_vault
@@ -447,6 +449,9 @@ def publish(fid: str, admin=Depends(actor)):
     with Session.begin() as db:
         funnel = require(db.scalar(select(Funnel).where(Funnel.id == fid).with_for_update()))
         permit(admin, funnel.connection_ids, edit=True)
+        from app.hub_builder_models import protected_resource
+        if protected_resource(db,fid) or funnel.draft.get("hub_test_only"):
+            raise HTTPException(409,"Учебную воронку нельзя запускать")
         try:
             validate_graph(funnel.draft)
             validate_bindings(db, funnel.draft, funnel.connection_ids)
