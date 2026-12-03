@@ -72,7 +72,7 @@ def test_copilot_native_session_history_and_logout(crm, monkeypatch, tmp_path, w
                                           headers=headers, content=req.post_data_buffer)
             out_headers = {k: v for k, v in response.headers.items() if k.lower() not in {"content-encoding", "content-length"}}
             if path.startswith("/api/crm/ai/"):
-                observed.append(("native", path, response.status_code, response.json().get("detail") if not path.endswith(".js") else "script"))
+                observed.append(("native", path, response.status_code, response.json().get("detail") if "application/json" in response.headers.get("content-type","") else "asset"))
             route.fulfill(status=response.status_code, body=response.content, headers=out_headers)
             return
         import mimetypes
@@ -116,6 +116,14 @@ def test_copilot_native_session_history_and_logout(crm, monkeypatch, tmp_path, w
             page.locator("solo-copilot #launch").click()
             expect(page.locator("solo-copilot .assistant").last).to_contain_text("Добро пожаловать")
             page.locator("solo-copilot #close").click()
+            import importlib.util
+            scenario_path = Path(os.environ["G1_HUB_SOURCE"]) / "tools/g2_browser_scenario.py"
+            spec = importlib.util.spec_from_file_location("g2_browser_scenario", scenario_path)
+            scenario = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(scenario)
+            # Direct model transport for this test shares the same Runtime/JobEngine.
+            scenario.exercise_control(page, "https://crm.test/api/crm/ai", width, artifacts)
+            page.goto("https://crm.test/crm/?breakglass=1")
             page.get_by_role("button", name="Выйти", exact=True).first.click()
             expect(page.locator("solo-copilot #launch")).to_have_count(0)
             browser.close()
