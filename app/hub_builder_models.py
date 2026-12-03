@@ -29,7 +29,7 @@ class HubBuilderReceipt(Base):
 def protected_resource(db, resource_id):
     from sqlalchemy import inspect, select
 
-    if not inspect(db.get_bind()).has_table(HubBuilderReceipt.__tablename__):
+    if not inspect(db.connection()).has_table(HubBuilderReceipt.__tablename__):
         return False
     return bool(
         db.scalar(

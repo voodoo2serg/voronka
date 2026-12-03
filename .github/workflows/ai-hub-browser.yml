@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: voodoo2serg/AI_hub_solo
-          ref: 7d955a4ffc6b04b247d2ce889aff61bdcb72f07d
+          ref: a2813dc7a733cb5077109209938a107967fa9f5d
           path: hub-source
       - uses: actions/setup-python@v5
         with:
