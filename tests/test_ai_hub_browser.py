@@ -92,9 +92,9 @@ def test_copilot_native_session_history_and_logout(crm, monkeypatch, tmp_path, w
             try:
                 page.locator("solo-copilot #launch").wait_for(state="visible", timeout=8000)
             except BrowserTimeout:
-                meta = page.request.get("http://crm.test/api/crm/ai/meta")
+                meta = page.evaluate("async()=>{const r=await fetch(\"/api/crm/ai/meta\");const d=await r.json();return {status:r.status,enabled:d.enabled};}")
                 diagnosis = page.evaluate("()=>{const e=document.querySelector('solo-copilot');return {epoch:e?.epoch,base:e?.base,enabled:e?.meta?.enabled,content:!!e?.shadowRoot?.textContent};}")
-                raise AssertionError((meta.status, meta.json().get("enabled"), diagnosis, errors)) from None
+                raise AssertionError((meta, diagnosis, errors)) from None
             page.locator("solo-copilot #launch").click()
             page.locator("solo-copilot #text").fill("Придумай приветствие для учебного курса")
             page.locator("solo-copilot #confirmed").check()
