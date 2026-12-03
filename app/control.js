@@ -6,8 +6,8 @@ const root = document.createElement('main');
 document.body.append(root);
 const shadow = root.attachShadow({mode:'open'});
 let meta, caps=[], scope, tab='memory', epoch=0, timer, builderId=null;
-const labels={candidate:'Предложено',review:'На проверке',approved:'Утверждено',rejected:'Отклонено',revoked:'Не используется',READY:'Готов',QUARANTINED:'Не прошёл проверку',STAGED:'Ожидает проверки',PENDING:'Публикуется',ACTIVE:'Опубликован',REVOKED:'Не используется',CREATED:'Создано',PLANNING:'Подготовка',VALIDATING:'Проверка',SIMULATING:'Предпросмотр',APPROVAL:'Ждёт подтверждения',RUNNING:'Выполняется',VERIFYING:'Проверка результата',COMPLETED:'Готово',FAILED:'Ошибка',BLOCKED:'Приостановлено',PARTIAL:'Выполнено частично',CANCELLED:'Остановлено'};
-const errors={builder_connections_required:'Администратору нужно подключить тестовые проекты CRM и Signal.',simulate_current_plan:'Сначала проверьте текущий план.',approval_stale:'Настройки изменились. Нужно повторное согласование.',plan_or_policy_changed:'План или настройки изменились. Подготовьте новый черновик.',native_builder_denied:'Не удалось подтвердить права или версию черновика в CRM/Signal.',approval_required:'Сначала согласуйте текущий план.',only_inactive_email_draft_supported:'Сейчас доступны только учебные email-цепочки без отправки.',builder_busy:'Дождитесь подготовки предыдущего черновика.',capability_required:'Недостаточно прав.',version_conflict:'Данные изменились. Обновите список.',agent_test_required:'Сначала завершите проверку этой версии помощника.',knowledge_not_configured:'Подключите сервис знаний в настройках.',storage_probe_failed:'Не удалось проверить доступ к хранилищу.',knowledge_probe_failed:'Не удалось проверить сервис знаний.',storage_not_configured:'Подключите хранилище в настройках.',encryption_not_configured:'Администратору сервера нужно подключить защиту данных.',scanner_not_configured:'Проверка файлов ещё не подключена.',scanner_unavailable:'Проверка файлов временно недоступна.',context_limit:'Для текущей модели нужно сократить вопрос или обязательные заметки.',knowledge_not_ready:'Материалы ещё не готовы к использованию.',invalid_request:'Проверьте заполненные поля.',parent_not_running:'Задание уже остановлено.'};
+const labels={GENERATING:'Подготовка',DRAFT:'Черновик',SIMULATED:'Проверено',APPROVED:'Согласовано',SAVED:'Сохранено',COMPENSATED:'Отменено',candidate:'Предложено',review:'На проверке',approved:'Утверждено',rejected:'Отклонено',revoked:'Не используется',READY:'Готов',QUARANTINED:'Не прошёл проверку',STAGED:'Ожидает проверки',PENDING:'Публикуется',ACTIVE:'Опубликован',REVOKED:'Не используется',CREATED:'Создано',PLANNING:'Подготовка',VALIDATING:'Проверка',SIMULATING:'Предпросмотр',APPROVAL:'Ждёт подтверждения',RUNNING:'Выполняется',VERIFYING:'Проверка результата',COMPLETED:'Готово',FAILED:'Ошибка',BLOCKED:'Приостановлено',PARTIAL:'Выполнено частично',CANCELLED:'Остановлено'};
+const errors={pilot_report_not_found:'Отчёт не найден или недоступен.',pilot_report_integrity:'Не удалось подтвердить целостность отчёта. Обратитесь к администратору.',pilot_check_too_frequent:'Проверка уже выполняется или только что завершилась. Повторите через минуту.',builder_connections_required:'Администратору нужно подключить тестовые проекты CRM и Signal.',simulate_current_plan:'Сначала проверьте текущий план.',approval_stale:'Настройки изменились. Нужно повторное согласование.',plan_or_policy_changed:'План или настройки изменились. Подготовьте новый черновик.',native_builder_denied:'Не удалось подтвердить права или версию черновика в CRM/Signal.',approval_required:'Сначала согласуйте текущий план.',only_inactive_email_draft_supported:'Сейчас доступны только учебные email-цепочки без отправки.',builder_busy:'Дождитесь подготовки предыдущего черновика.',capability_required:'Недостаточно прав.',version_conflict:'Данные изменились. Обновите список.',agent_test_required:'Сначала завершите проверку этой версии помощника.',knowledge_not_configured:'Подключите сервис знаний в настройках.',storage_probe_failed:'Не удалось проверить доступ к хранилищу.',knowledge_probe_failed:'Не удалось проверить сервис знаний.',storage_not_configured:'Подключите хранилище в настройках.',encryption_not_configured:'Администратору сервера нужно подключить защиту данных.',scanner_not_configured:'Проверка файлов ещё не подключена.',scanner_unavailable:'Проверка файлов временно недоступна.',context_limit:'Для текущей модели нужно сократить вопрос или обязательные заметки.',knowledge_not_ready:'Материалы ещё не готовы к использованию.',invalid_request:'Проверьте заполненные поля.',parent_not_running:'Задание уже остановлено.'};
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function field(label,type='text',value=''){const wrap=el('label',label);const input=type==='textarea'?el('textarea'):el('input');if(type!=='textarea')input.type=type;input.value=value;wrap.append(input);return [wrap,input];}
 let actionBusy=false;
@@ -63,6 +63,7 @@ function shell(){
  if(caps.includes('builder.write'))tabs.unshift(['builder','Конструктор']);
  if(caps.includes('knowledge.manage'))tabs.push(['knowledge','Материалы']);
  if(caps.includes('hub.manage'))tabs.push(['agents','Помощники'],['settings','Настройки']);
+ if(caps.includes('inspect')&&caps.includes('hub.manage'))tabs.push(['pilot','Проверка системы']);
  if(caps.includes('inspect'))tabs.push(['inspect','Разбор ответа']);
  for(const [key,name] of tabs){const b=button(name,async()=>{tab=key;await render();});b.dataset.tab=key;shadow.querySelector('nav').append(b);}
 }
@@ -70,7 +71,7 @@ async function render(){
  clearTimeout(timer);notify('');const content=shadow.getElementById('content');content.replaceChildren();
  for(const b of shadow.querySelectorAll('nav button'))b.classList.toggle('active',b.dataset.tab===tab);
  const target=el('div');content.append(target);
- try{await ({builder,memory,history,jobs,knowledge,agents,settings,inspect}[tab]||memory)(target);}catch(e){notify(e.message,true);}
+ try{await ({pilot,builder,memory,history,jobs,knowledge,agents,settings,inspect}[tab]||memory)(target);}catch(e){notify(e.message,true);}
 }
 async function memory(target){
  target.append(el('h2','Заметки для следующих ответов'));
@@ -254,3 +255,55 @@ async function builder(target){
 }
 
 if(base?.startsWith('/api/'))boot();
+
+async function pilot(target){
+ target.append(el('h2','Проверка системы'));
+ const options=[['','Без проверки отдельной цепочки']];
+ if(caps.includes('builder.write')){
+  const chains=await call('builder.list');
+  for(const item of chains.items)options.push([item.id,item.title+' · '+statusLabel(item.state)]);
+ }
+ const [wrap,chain]=select('Цепочка',options,builderId||'');
+ const current=el('section'),history=el('section');
+ target.append(wrap,button('Проверить систему',async()=>{
+  notify('Проверяем подключения…');
+  const result=await call('pilot.run',chain.value?{builder_id:chain.value}:{});
+  showPilotReport(current,result);
+  notify('Проверка завершена.');
+  await loadReports();
+ },'accent'),current,history);
+ async function loadReports(before){
+  const result=await call('pilot.list',before?{before}:{});
+  if(!before){history.replaceChildren(el('h2','Предыдущие проверки'));}
+  for(const row of result.items){
+   const date=new Date(row.created*1000).toLocaleString('ru-RU');
+   history.append(button(date,async()=>showPilotReport(current,await call('pilot.get',{},row.id))));
+  }
+  history.querySelector('[data-more]')?.remove();
+  if(result.has_more){const more=button('Показать ещё',async()=>loadReports(result.before));more.dataset.more='1';history.append(more);}
+ }
+ await loadReports();
+}
+function showPilotReport(target,result){
+ const report=result.report;
+ target.replaceChildren();
+ const summary=card(report.preflight==='PASS'?'Проверенные подключения готовы':'Есть незавершённые проверки',
+ 'Полная проверка с отправками, оплатой и доступом к курсу пока не запускалась.');
+ const download=button('Скачать отчёт',async()=>{
+  const blob=new Blob([JSON.stringify(result,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download='solo-pr-check-'+result.id+'.json';
+  shadow.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ });
+ summary.append(el('p',new Date(result.created*1000).toLocaleString('ru-RU')),download);target.append(summary);
+ const statuses={PASS:'Проверено',FAIL:'Ошибка',BLOCKED:'Требует внимания',NOT_RUN:'Не проверено',DEFERRED:'Отложено'};
+ for(const item of report.checks){
+  const block=card(item.title),badge=el('span',statuses[item.status]||'Не проверено','badge');
+  if(['FAIL','BLOCKED'].includes(item.status))badge.classList.add('bad');
+  block.append(badge);
+  if(item.action)block.append(el('p',item.action));
+  if(item.evidence.expired_running_leases)block.append(el('p','Заданий без актуального обработчика: '+item.evidence.expired_running_leases));
+  if(item.evidence.generation_tested===false)block.append(el('p','Создание ответа в этой проверке не запускалось.','muted'));
+  if(item.status!=='PASS')block.append(el('p','Ответственный: '+item.owner,'muted'));
+  target.append(block);
+ }
+}
