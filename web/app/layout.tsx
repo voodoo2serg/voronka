@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
+import Copilot from './components/Copilot';
 import './styles/staff-chrome.css';
 
 const portal = process.env.NEXT_PUBLIC_PORTAL || 'crm';
@@ -20,7 +21,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           rel="stylesheet"
         />
       </head>
-      <body>{children}</body>
+      <body>{children}<Copilot /></body>
     </html>
   );
 }
