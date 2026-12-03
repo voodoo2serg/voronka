@@ -49,7 +49,7 @@ def test_copilot_native_session_history_and_logout(crm, monkeypatch, tmp_path, w
     hc = TestClient(hub)
     observed = []
     async def forward(url, method, path, body, headers):
-        result = hc.request(method, path, content=body, headers=headers)
+        result = hc.request(method, path, content=body, headers={**headers, "content-type": "application/json"})
         observed.append((method, path, result.status_code, result.json().get("code")))
         if result.status_code == 200 and path.endswith("/messages"):
             await hub.state.runtime.once()
