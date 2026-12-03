@@ -47,8 +47,10 @@ def test_copilot_native_session_history_and_logout(crm, monkeypatch, tmp_path, w
     hub = create_app(settings, FixtureProvider())
     hub.state.store.migrate()
     hc = TestClient(hub)
+    observed = []
     async def forward(url, method, path, body, headers):
         result = hc.request(method, path, content=body, headers=headers)
+        observed.append((method, path, result.status_code, result.json().get("code")))
         if result.status_code == 200 and path.endswith("/messages"):
             await hub.state.runtime.once()
         return result
@@ -69,6 +71,8 @@ def test_copilot_native_session_history_and_logout(crm, monkeypatch, tmp_path, w
             response = crm.client.request(req.method, req.url.split("crm.test", 1)[1],
                                           headers=headers, content=req.post_data_buffer)
             out_headers = {k: v for k, v in response.headers.items() if k.lower() not in {"content-encoding", "content-length"}}
+            if path.startswith("/api/crm/ai/"):
+                observed.append(("native", path, response.status_code, response.json().get("detail") if not path.endswith(".js") else "script"))
             route.fulfill(status=response.status_code, body=response.content, headers=out_headers)
             return
         import mimetypes
@@ -101,7 +105,10 @@ def test_copilot_native_session_history_and_logout(crm, monkeypatch, tmp_path, w
             page.locator("solo-copilot #text").fill("Придумай приветствие для учебного курса")
             page.locator("solo-copilot #confirmed").check()
             page.locator("solo-copilot #send").click()
-            expect(page.locator("solo-copilot .assistant").last).to_contain_text("Добро пожаловать")
+            try:
+                expect(page.locator("solo-copilot .assistant").last).to_contain_text("Добро пожаловать")
+            except AssertionError:
+                raise AssertionError((page.locator("solo-copilot #status").inner_text(), observed, errors)) from None
             page.screenshot(path=str(artifacts / f"crm-{width}.png"))
             page.locator("solo-copilot #close").click()
             page.reload()
