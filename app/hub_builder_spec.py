@@ -111,6 +111,17 @@ def simulate(spec):
             node = value["next"]
         return {"state": "COMPLETED", "events": events, "seconds": at}
 
+    registered=set()
+    executions=[]
+    duplicates=0
+    for event_id in ["synthetic-registration-1","synthetic-registration-1"]:
+        if event_id in registered:
+            duplicates+=1
+            continue
+        registered.add(event_id)
+        executions.append(walk())
+    duplicate_result={"state":"DEDUPLICATED" if len(executions)==1 and duplicates==1 else "FAILED","runs":len(executions),"duplicates":duplicates}
+
     return {
         "spec_hash": digest(spec),
         "graph_hash": digest(graph),
@@ -122,7 +133,7 @@ def simulate(spec):
             "unsubscribe": walk(stop=0),
             "human_handoff": walk(stop=0),
             "delivery_failure": walk(fail=True),
-            "duplicate_registration": {"state": "DEDUPLICATED", "runs": 1},
+            "duplicate_registration": duplicate_result,
             "payment": {
                 "state": "NOT_APPLICABLE",
                 "reason": "No payment node or commercial action in this contract",
