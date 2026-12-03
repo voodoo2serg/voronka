@@ -51,8 +51,11 @@ def test_copilot_native_session_history_and_logout(crm, monkeypatch, tmp_path, w
     async def forward(url, method, path, body, headers):
         result = hc.request(method, path, content=body, headers={**headers, "content-type": "application/json"})
         observed.append((method, path, result.status_code, result.json().get("code")))
-        if result.status_code == 200 and path.endswith("/messages"):
-            await hub.state.runtime.once()
+        if result.status_code == 200:
+            for _ in range(4):
+                await hub.state.workspace.knowledge.flush_one()
+                await hub.state.workspace.jobs.once()
+                await hub.state.runtime.once()
         return result
     monkeypatch.setattr(bridge, "forward", forward)
     crm.client.headers.pop("Authorization", None)
