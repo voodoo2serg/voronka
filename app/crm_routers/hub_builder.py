@@ -4,6 +4,10 @@ import html
 import time
 import uuid
 
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from sqlalchemy import select
+
 from app import crm_deps
 from app.crm_deps import crm_actor
 from app.crm_service import project_ids
@@ -17,9 +21,6 @@ from app.hub_builder_models import (
     HubBuilderReceipt as Receipt,
 )
 from app.hub_builder_spec import compile_graph, digest, validate
-from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse
-from sqlalchemy import select
 
 router = APIRouter(tags=["AI Hub test Builder"])
 
