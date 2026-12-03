@@ -1,0 +1,11 @@
+# Optional overlay. Apply only during an explicitly approved pilot deployment.
+# Keep all existing service networks; attach the Hub network separately with a dedicated alias.
+services:
+  api:
+    environment:
+      AI_HUB_BUILDER_ENABLED: "${AI_HUB_BUILDER_ENABLED:-0}"
+      AI_HUB_BUILDER_KEYS_FILE: /run/ai-hub-builder/keys.json
+      AI_HUB_BUILDER_BINDINGS_FILE: /run/ai-hub-builder/bindings.json
+    volumes:
+      - ./.private/ai-hub-builder-keys.json:/run/ai-hub-builder/keys.json:ro
+      - ./.private/ai-hub-builder-bindings.json:/run/ai-hub-builder/bindings.json:ro

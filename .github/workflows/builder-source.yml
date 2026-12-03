@@ -1,0 +1,35 @@
+name: Builder source snapshot
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Export allowlisted source only
+        run: |
+          python - <<'PY'
+          import json,os,pathlib,subprocess,tarfile
+          root=pathlib.Path('.')
+          commit=subprocess.check_output(['git','rev-parse','HEAD']).decode().strip()
+          files=[p for p in (root/'app').rglob('*') if p.is_file() and (p.suffix=='.py' or p.name in {'control.js','copilot.js','templates.json'}) and '__pycache__' not in p.parts]
+          manifest={'repository':os.environ['GITHUB_REPOSITORY'],'commit':commit,'files':[str(p) for p in files]}
+          pathlib.Path('builder-source-manifest.json').write_text(json.dumps(manifest))
+          with tarfile.open('builder-source.tar.gz','w:gz') as archive:
+              for p in files: archive.add(p,arcname=str(p))
+              archive.add('builder-source-manifest.json')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: builder-source
+          path: builder-source.tar.gz
+          retention-days: 30
