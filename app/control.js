@@ -11,7 +11,7 @@ const errors={capability_required:'Недостаточно прав.',version_c
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
 function field(label,type='text',value=''){const wrap=el('label',label);const input=type==='textarea'?el('textarea'):el('input');if(type!=='textarea')input.type=type;input.value=value;wrap.append(input);return [wrap,input];}
 function button(text,run,cls=''){const node=el('button',text,cls);node.type='button';node.onclick=async()=>{if(node.disabled)return;node.disabled=true;try{await run();}catch(e){notify(e.message,true);}finally{node.disabled=false;}};return node;}
-function select(label,options,value){const wrap=el('label',label),node=el('select');for(const [v,t] of options){const o=el('option',t);o.value=v;node.append(o);}if(value!==undefined)node.value=value;wrap.append(node);return [wrap,node];}
+function select(label,options,value){const wrap=el('label',label),node=el('select');node.setAttribute('aria-label',label);for(const [v,t] of options){const o=el('option',t);o.value=v;node.append(o);}if(value!==undefined)node.value=value;wrap.append(node);return [wrap,node];}
 function check(label,value=false){const wrap=el('label','', 'check'),node=el('input');node.type='checkbox';node.checked=value;wrap.append(node,document.createTextNode(label));return [wrap,node];}
 function notify(text,bad=false){const node=shadow.getElementById('notice');if(node){node.textContent=text;node.className=bad?'bad':'';}}
 async function raw(action,payload={}){
@@ -41,7 +41,7 @@ function shell(){
  document.body.style.margin='0';document.body.style.background='#fdf5e6';
  shadow.getElementById('home').href=home||'/';
  const [wrap,project]=select('Проект',meta.scopes.map(x=>[x.id,x.name]),scope);shadow.getElementById('project').append(wrap);
- project.onchange=async()=>{scope=project.value;epoch++;clearTimeout(timer);try{caps=(await call('status')).capabilities;await render();}catch(e){notify(e.message,true);}};
+ project.onchange=async()=>{scope=project.value;epoch++;clearTimeout(timer);shadow.getElementById('content').replaceChildren();shadow.querySelector('nav').replaceChildren();try{caps=(await call('status')).capabilities;tab='memory';shell();await render();}catch(e){notify(e.message,true);}};
  const tabs=[['memory','Заметки'],['history','Переписка'],['jobs','Задания']];
  if(caps.includes('knowledge.manage'))tabs.push(['knowledge','Материалы']);
  if(caps.includes('hub.manage'))tabs.push(['agents','Помощники'],['settings','Настройки']);
@@ -103,8 +103,9 @@ async function knowledge(target){
  const [cLabel,confirm]=check('Это учебный материал без персональных данных');
  const upload=el('div',undefined,'panel');upload.append(fLabel,cLabel,button('Загрузить',async()=>{
   if(!file.files[0]||!confirm.checked)throw Error('Выберите файл и подтвердите учебный материал.');
-  const form=new FormData();form.append('file',file.files[0]);form.append('synthetic_confirmed','true');
+  const stamp=epoch;const form=new FormData();form.append('file',file.files[0]);form.append('synthetic_confirmed','true');
   const response=await fetch(base+'/files?scope_id='+encodeURIComponent(scope),{method:'POST',credentials:'same-origin',headers:{'x-hub-csrf':meta.csrf},body:form});
+  if(stamp!==epoch)throw Error('Проект изменился.');
   if(!response.ok){let d={};try{d=await response.json();}catch{}throw Error(errors[d.detail||d.code]||'Не удалось загрузить файл.');}
   await render();
  },'accent'));target.append(upload);
