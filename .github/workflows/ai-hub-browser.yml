@@ -1,0 +1,39 @@
+name: G1 Copilot acceptance
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: voodoo2serg/AI_hub_solo
+          ref: 2779e7294736668199257149d3956266bc61adc2
+          path: hub-source
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-dev.txt -r hub-source/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --prefix web
+      - run: PORTAL_BASE=/crm NEXT_PUBLIC_PORTAL=crm npm run --prefix web build
+      - run: python -m playwright install --with-deps chromium
+      - name: CRM Copilot desktop and phone
+        env:
+          G1_CRM_BROWSER: '1'
+          G1_HUB_SOURCE: ${{ github.workspace }}/hub-source
+          G1_BROWSER_ARTIFACTS: ${{ runner.temp }}/g1-browser-artifacts
+        run: pytest -q tests/test_ai_hub_browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: g1-crm-browser
+          path: ${{ runner.temp }}/g1-browser-artifacts/*.png
+          retention-days: 30

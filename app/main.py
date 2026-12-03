@@ -19,6 +19,8 @@ app = FastAPI(title="Воронки", docs_url=None, redoc_url=None)
 app.include_router(media_router)
 from app.crm_api import router as crm_router
 app.include_router(crm_router)
+from app.crm_routers.ai_hub import router as ai_hub_router
+app.include_router(ai_hub_router)
 
 try:
     from app import payment_vault

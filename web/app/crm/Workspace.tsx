@@ -39,6 +39,9 @@ export default function Workspace() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [me, setMe] = useState<Row | null>(null);
+  useEffect(() => {
+    window.dispatchEvent(new Event("solo-copilot-auth-changed"));
+  }, [me?.id]);
   const [pid, setPid] = useState('');
   const [section, setSection] = useState('home');
   const [overview, setOverview] = useState<Row>({});
