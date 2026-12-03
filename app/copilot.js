@@ -1,14 +1,14 @@
 /** Shared G1 Web Component; all state/history comes through the native host BFF. */
 export class SoloCopilot extends HTMLElement {
   constructor(){super();this.attachShadow({mode:'open'});this.cid=null;this.version=0;this.pending=null;this.timer=null;this.busy=false;}
-  connectedCallback(){this.onAuth=()=>this.boot();window.addEventListener('solo-copilot-auth-changed',this.onAuth);this.boot();}
+  connectedCallback(){this.onEscape=e=>{if(e.key==='Escape'&&this.$('panel')&&!this.$('panel').hidden){e.preventDefault();e.stopPropagation();this.close();}};window.addEventListener('keydown',this.onEscape,true);this.onAuth=()=>this.boot();window.addEventListener('solo-copilot-auth-changed',this.onAuth);this.boot();}
   async boot(){
     const epoch=this.epoch=(this.epoch||0)+1;clearTimeout(this.timer);this.cid=null;this.pending=null;this.busy=false;this.version=0;this.shadowRoot.replaceChildren();
     this.base=this.getAttribute('data-base');if(!this.base?.startsWith('/api/'))return;
     try{const r=await fetch(this.base+'/meta',{credentials:'same-origin',cache:'no-store'});if(epoch!==this.epoch)return;if(!r.ok){this.shadowRoot.replaceChildren();return;}const meta=await r.json();if(epoch!==this.epoch)return;this.meta=meta;if(!this.meta.enabled){this.shadowRoot.replaceChildren();return;}}catch{if(epoch===this.epoch)this.shadowRoot.replaceChildren();return;}
     this.render();await this.list();
   }
-  disconnectedCallback(){clearTimeout(this.timer);window.removeEventListener('solo-copilot-auth-changed',this.onAuth);}
+  disconnectedCallback(){window.removeEventListener('keydown',this.onEscape,true);clearTimeout(this.timer);window.removeEventListener('solo-copilot-auth-changed',this.onAuth);}
   async call(action,payload={}){
     const epoch=this.epoch,scope=this.$('scope').value;
     const r=await fetch(this.base+'/request',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-hub-csrf':this.meta.csrf},body:JSON.stringify({action,scope_id:scope,...payload})});
