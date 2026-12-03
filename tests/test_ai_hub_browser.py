@@ -14,7 +14,7 @@ pytest_plugins = ("test_operational", "test_crm")
 @pytest.mark.parametrize("width", [1440, 390])
 def test_copilot_native_session_history_and_logout(crm, monkeypatch, tmp_path, width):
     from fastapi.testclient import TestClient
-    from playwright.sync_api import sync_playwright, expect
+    from playwright.sync_api import sync_playwright, expect, TimeoutError as BrowserTimeout
     from app import ai_hub_bridge as bridge
 
     sys.path.insert(0, os.environ["G1_HUB_SOURCE"])
@@ -66,7 +66,8 @@ def test_copilot_native_session_history_and_logout(crm, monkeypatch, tmp_path, w
                        {"authorization", "cookie", "content-type", "origin", "sec-fetch-site", "x-hub-csrf"}}
             response = crm.client.request(req.method, req.url.split("crm.test", 1)[1],
                                           headers=headers, content=req.post_data_buffer)
-            route.fulfill(status=response.status_code, body=response.content, headers=dict(response.headers))
+            out_headers = {k: v for k, v in response.headers.items() if k.lower() not in {"content-encoding", "content-length"}}
+            route.fulfill(status=response.status_code, body=response.content, headers=out_headers)
             return
         import mimetypes
         file = root / path.removeprefix("/crm/").lstrip("/")
@@ -80,13 +81,20 @@ def test_copilot_native_session_history_and_logout(crm, monkeypatch, tmp_path, w
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
             page = browser.new_page(viewport={"width": width, "height": 844 if width == 390 else 1000})
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)[:200]))
             page.route("**/*", serve)
             page.goto("http://crm.test/crm/?breakglass=1")
             expect(page.locator("solo-copilot #launch")).to_have_count(0)
             page.get_by_label("Логин", exact=True).fill("owner")
             page.get_by_label("Пароль", exact=True).fill("owner-password-123")
             page.get_by_role("button", name="Аварийный вход", exact=True).click()
-            page.locator("solo-copilot #launch").wait_for(state="visible")
+            try:
+                page.locator("solo-copilot #launch").wait_for(state="visible", timeout=8000)
+            except BrowserTimeout:
+                meta = page.request.get("http://crm.test/api/crm/ai/meta")
+                diagnosis = page.evaluate("()=>{const e=document.querySelector('solo-copilot');return {epoch:e?.epoch,base:e?.base,enabled:e?.meta?.enabled,content:!!e?.shadowRoot?.textContent};}")
+                raise AssertionError((meta.status, meta.json().get("enabled"), diagnosis, errors)) from None
             page.locator("solo-copilot #launch").click()
             page.locator("solo-copilot #text").fill("Придумай приветствие для учебного курса")
             page.locator("solo-copilot #confirmed").check()
