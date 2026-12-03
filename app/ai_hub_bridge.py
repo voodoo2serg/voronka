@@ -14,7 +14,7 @@ import httpx
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "g2-host-bridge-1"
+VERSION = "g3-host-bridge-1"
 BASE_CAPS = ("builder.write", "chat", "history.export", "memory.write")
 ADMIN_CAPS = (*BASE_CAPS, "memory.review", "knowledge.manage", "hub.manage", "inspect")
 
@@ -39,7 +39,7 @@ async def read_bytes(request, limit=8192):
 
 async def read_command(request):
     try:
-        return Command.model_validate_json(await read_bytes(request))
+        return Command.model_validate_json(await read_bytes(request, 18000))
     except ValueError:
         raise HTTPException(422, "Проверьте параметры запроса") from None
 
@@ -154,7 +154,7 @@ async def proxy(request: Request, command: Command, host, actor, credential, sco
     if action not in {"message", "workspace"} and command.payload:
         raise HTTPException(422, "Лишние параметры")
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode() if method == "POST" else b""
-    if len(raw) > 6500:
+    if len(raw) > (18000 if action == "workspace" else 6500):
         raise HTTPException(413, "Слишком длинный запрос")
     signed = headers(key, host, actor, mapping[command.scope_id], command.scope_id, capabilities, method, path, raw)
     try:

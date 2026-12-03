@@ -187,13 +187,14 @@ async function builder(target){
  target.append(el('h2','Конструктор email-цепочки'));
  const list=await call('builder.list');
  if(!builderId){
+  const requestKey=crypto.randomUUID();
   const [w,request]=field('Что нужно подготовить','textarea');request.maxLength=200;
   const [cw,count]=select('Количество писем',[['','Определить по запросу'],['1','1'],['2','2'],['3','3']]);
   const [dw,delay]=field('Интервал между письмами (минут)','number');delay.min='0';delay.max='43200';delay.step='1';
   const [confirmw,confirmed]=check('Это учебный пример без персональных данных');
   target.append(w,cw,dw,confirmw,button('Подготовить черновик',async()=>{
    if(!confirmed.checked)throw Error('Подтвердите учебный пример.');
-   const data={request:request.value,synthetic_confirmed:true};
+   const data={request:request.value,synthetic_confirmed:true,request_key:requestKey};
    if(count.value)data.count=Number(count.value);if(delay.value!=='')data.delay_seconds=Number(delay.value)*60;
    const result=await call('builder.create',data);
    if(result.needs_input){if(result.count)count.value=String(result.count);if(result.delay_seconds!==null)delay.value=String(result.delay_seconds/60);notify(result.questions.join(' '));return;}

@@ -63,6 +63,22 @@ def send(
     path = "/internal/ai-hub/builder"
     stamp = str(int(time.time()))
     nonce = str(uuid.uuid4())
+    if payload is None and op == "create":
+        payload = {
+            "spec": SPEC,
+            "signal": {
+                "set_id": "00000000-0000-4000-8000-000000000001",
+                "documents": [
+                    "00000000-0000-4000-8000-00000000000" + str(i + 2)
+                    for i in range(len(SPEC["steps"]))
+                ],
+                "snapshots": [
+                    "00000000-0000-4000-8000-00000000000" + str(i + 5)
+                    for i in range(len(SPEC["steps"]))
+                ],
+                "title": SPEC["title"],
+            },
+        }
     raw = canonical(
         {
             "workspace": "workspace",

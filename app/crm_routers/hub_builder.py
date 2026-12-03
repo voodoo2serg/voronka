@@ -112,13 +112,34 @@ async def effect(request: Request):
                 r.fingerprint = objects(db, r)[2]
             return output(r)
         try:
-            spec = validate(body["payload"])
+            payload = body["payload"]
+            if set(payload) != {"spec", "signal"}:
+                raise ValueError("signal_references_required")
+            spec = validate(payload["spec"])
+            source = payload["signal"]
+            if (
+                set(source) != {"set_id", "documents", "snapshots", "title"}
+                or len(source["documents"]) != len(spec["steps"])
+                or len(source["snapshots"]) != len(spec["steps"])
+            ):
+                raise ValueError("invalid_signal_references")
+            for value in [source["set_id"], *source["documents"], *source["snapshots"]]:
+                if str(uuid.UUID(value)) != value:
+                    raise ValueError("invalid_native_reference")
             graph = compile_graph(spec)
+            graph["hub_signal_set_id"] = source["set_id"]
+            for i, step in enumerate(spec["steps"]):
+                graph["nodes"][step["key"]].update(
+                    signal_document_id=source["documents"][i],
+                    signal_revision_id=source["snapshots"][i],
+                    delivery_owner="signal",
+                    runtime_supported=False,
+                )
             validate_graph(graph)
         except (ValueError, TypeError, KeyError):
             raise HTTPException(422, "invalid_inactive_email_spec") from None
         if r:
-            if r.payload_hash != digest(spec):
+            if r.payload_hash != digest(payload):
                 raise HTTPException(409, "idempotency_conflict")
             if objects(db, r)[2] != r.fingerprint:
                 raise HTTPException(409, "native_version_changed")
@@ -145,7 +166,7 @@ async def effect(request: Request):
             scope=project.id,
             actor=body["actor"],
             plan_hash=body["plan_hash"],
-            payload_hash=digest(spec),
+            payload_hash=digest(payload),
             resource_id=fid,
             objects={"funnel_id": fid, "version_id": vid, "title": spec["title"]},
             fingerprint="",
