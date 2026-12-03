@@ -21,6 +21,8 @@ def test_copilot_native_session_history_and_logout(crm, monkeypatch, tmp_path, w
     from hub.api import create_app
     from hub.config import Settings
 
+    # HTTP-only fixture; production keeps the default Secure cookie over HTTPS.
+    monkeypatch.setenv("CRM_COOKIE_SECURE", "0")
     key = "synthetic-bridge-key-for-isolated-browser-test-only"
     for name, value in [
         ("keys", {"voronka": key}), ("bindings", {"voronka": {"p": "fixture-workspace"}}),
