@@ -1,5 +1,4 @@
-"""Versioned same-origin host bridge. No admin credentials or browser Hub tokens."""
-
+"""Versioned same-origin BFF. Caller identity/capabilities are native server values."""
 import base64
 import hashlib
 import hmac
@@ -13,28 +12,34 @@ from urllib.parse import urlsplit
 
 import httpx
 from fastapi import HTTPException, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-VERSION = "g1-host-bridge-1"
+VERSION = "g2-host-bridge-1"
+BASE_CAPS = ("chat", "history.export", "memory.write")
+ADMIN_CAPS = (*BASE_CAPS, "memory.review", "knowledge.manage", "hub.manage", "inspect")
 
 
 class Command(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal["list", "create", "history", "message", "cancel"]
+    action: Literal["list", "create", "history", "message", "cancel", "workspace"]
     scope_id: str
     conversation_id: uuid.UUID | None = None
     job_id: uuid.UUID | None = None
-    payload: dict = {}
+    payload: dict = Field(default_factory=dict)
 
 
-async def read_command(request):
+async def read_bytes(request, limit=8192):
     raw = bytearray()
     async for chunk in request.stream():
         raw.extend(chunk)
-        if len(raw) > 8192:
+        if len(raw) > limit:
             raise HTTPException(413, "Слишком большой запрос")
+    return bytes(raw)
+
+
+async def read_command(request):
     try:
-        return Command.model_validate_json(raw)
+        return Command.model_validate_json(await read_bytes(request))
     except ValueError:
         raise HTTPException(422, "Проверьте параметры запроса") from None
 
@@ -44,22 +49,13 @@ def config():
         return None
     try:
         key = pathlib.Path(os.environ["AI_HUB_BRIDGE_KEY_FILE"]).read_text().strip()
-        mapping = json.loads(
-            pathlib.Path(os.environ["AI_HUB_BINDINGS_FILE"]).read_text()
-        )
+        mapping = json.loads(pathlib.Path(os.environ["AI_HUB_BINDINGS_FILE"]).read_text())
         url = os.environ["AI_HUB_URL"]
         u = urlsplit(url)
         if (
-            len(key) < 32
-            or not isinstance(mapping, dict)
-            or u.scheme != "http"
-            or u.hostname not in {"hub-api", "127.0.0.1", "localhost"}
-            or u.port != 8090
-            or u.username
-            or u.password
-            or u.path not in {"", "/"}
-            or u.query
-            or u.fragment
+            len(key) < 32 or not isinstance(mapping, dict) or u.scheme != "http"
+            or u.hostname not in {"hub-api", "127.0.0.1", "localhost"} or u.port != 8090
+            or u.username or u.password or u.path not in {"", "/"} or u.query or u.fragment
         ):
             raise ValueError()
         return key, mapping, url
@@ -68,164 +64,139 @@ def config():
 
 
 def csrf(key, actor, credential):
-    return hmac.new(
-        key.encode(),
-        (
-            "g1-csrf\0" + actor + "\0" + hashlib.sha256(credential.encode()).hexdigest()
-        ).encode(),
-        hashlib.sha256,
-    ).hexdigest()
+    text = "g1-csrf\0" + actor + "\0" + hashlib.sha256(credential.encode()).hexdigest()
+    return hmac.new(key.encode(), text.encode(), hashlib.sha256).hexdigest()
 
 
-def metadata(actor, credential, scopes):
+def metadata(actor, credential, scopes, capabilities=BASE_CAPS):
     cfg = config()
     if not cfg or not credential:
         return {"enabled": False, "scopes": []}
     key, mapping, _ = cfg
-    visible = [
-        {"id": str(x["id"]), "name": str(x["name"])}
-        for x in scopes
-        if str(x["id"]) in mapping
-    ]
-    return {
-        "enabled": bool(visible),
-        "scopes": visible,
-        "csrf": csrf(key, actor, credential),
-        "profile": "synthetic",
-    }
+    visible = [{"id": str(x["id"]), "name": str(x["name"])} for x in scopes if str(x["id"]) in mapping]
+    return {"enabled": bool(visible), "scopes": visible, "csrf": csrf(key, actor, credential),
+            "profile": "synthetic", "capabilities": list(capabilities)}
 
 
-async def forward(url, method, path, body, headers):
-    async with httpx.AsyncClient(
-        trust_env=False, follow_redirects=False, timeout=5
-    ) as client:
-        return await client.request(
-            method,
-            url.rstrip("/") + path,
-            content=body,
-            headers={**headers, "content-type": "application/json"},
-        )
-
-
-async def proxy(request: Request, command: Command, host, actor, credential, scopes):
+def browser_access(request, scope_id, actor, credential, scopes, mutation=True):
     cfg = config()
     if not cfg or not credential:
         raise HTTPException(503, "Помощник пока выключен")
-    key, mapping, url = cfg
-    origin = request.headers.get("origin", "")
-    allowed = {
-        x.strip()
-        for x in os.getenv("AI_HUB_BROWSER_ORIGINS", "").split(",")
-        if x.strip()
-    }
-    if (
-        not origin
-        or origin not in allowed
-        or request.headers.get("sec-fetch-site") == "cross-site"
-    ):
+    key, mapping, _ = cfg
+    if request.headers.get("sec-fetch-site") == "cross-site":
         raise HTTPException(403, "Недопустимый источник запроса")
-    if not hmac.compare_digest(
-        request.headers.get("x-hub-csrf", ""), csrf(key, actor, credential)
-    ):
-        raise HTTPException(403, "Обновите страницу")
-    if command.scope_id not in {str(x["id"]) for x in scopes} or not isinstance(
-        mapping.get(command.scope_id), str
-    ):
+    if mutation:
+        origin = request.headers.get("origin", "")
+        allowed = {x.strip() for x in os.getenv("AI_HUB_BROWSER_ORIGINS", "").split(",") if x.strip()}
+        if not origin or origin not in allowed:
+            raise HTTPException(403, "Недопустимый источник запроса")
+        if not hmac.compare_digest(request.headers.get("x-hub-csrf", ""), csrf(key, actor, credential)):
+            raise HTTPException(403, "Обновите страницу")
+    if scope_id not in {str(x["id"]) for x in scopes} or not isinstance(mapping.get(scope_id), str):
         raise HTTPException(403, "Проект недоступен")
-    action = command.action
-    method = "GET"
-    path = "/v1/conversations"
-    payload = {}
-    if action == "create":
-        method = "POST"
-    elif action in {"history", "message", "cancel"}:
-        if not command.conversation_id:
-            raise HTTPException(422, "Выберите диалог")
-        path += "/" + str(command.conversation_id)
-        if action == "message":
-            method = "POST"
-            path += "/messages"
-            payload = command.payload
-        elif action == "cancel":
-            if not command.job_id:
-                raise HTTPException(422, "Нет активного ответа")
-            method = "POST"
-            path += "/jobs/" + str(command.job_id) + "/cancel"
-    if action != "message" and command.payload:
-        raise HTTPException(422, "Лишние параметры")
-    raw = (
-        json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
-        if method == "POST"
-        else b""
-    )
-    if len(raw) > 4096:
-        raise HTTPException(413, "Слишком длинный запрос")
-    principal = {
-        "actor": actor,
-        "workspace": mapping[command.scope_id],
-        "scope": command.scope_id,
-        "audience": "solo-ai-hub",
-        "data_class": "synthetic",
-    }
-    packed = (
-        base64.urlsafe_b64encode(
-            json.dumps(principal, sort_keys=True, separators=(",", ":")).encode()
-        )
-        .decode()
-        .rstrip("=")
-    )
+    return cfg
+
+
+def headers(key, host, actor, workspace, scope_id, capabilities, method, path, raw):
+    principal = {"actor": actor, "workspace": workspace, "scope": scope_id,
+                 "audience": "solo-ai-hub", "data_class": "synthetic", "caps": sorted(capabilities)}
+    packed = base64.urlsafe_b64encode(json.dumps(principal, sort_keys=True, separators=(",", ":")).encode()).decode().rstrip("=")
     stamp = str(int(time.time()))
     nonce = str(uuid.uuid4())
-    signed = "\n".join(
-        [
-            "hub-bridge-v1",
-            host,
-            stamp,
-            nonce,
-            method,
-            path,
-            hashlib.sha256(raw).hexdigest(),
-            packed,
-        ]
-    )
-    signature = hmac.new(key.encode(), signed.encode(), hashlib.sha256).hexdigest()
-    try:
-        response = await forward(
-            url,
-            method,
-            path,
-            raw,
-            {
-                "x-hub-host": host,
-                "x-hub-time": stamp,
-                "x-hub-nonce": nonce,
-                "x-hub-principal": packed,
-                "x-hub-signature": signature,
-            },
-        )
-    except httpx.HTTPError:
-        raise HTTPException(503, "Помощник временно недоступен") from None
+    signed = "\n".join(["hub-bridge-v1", host, stamp, nonce, method, path, hashlib.sha256(raw).hexdigest(), packed])
+    sig = hmac.new(key.encode(), signed.encode(), hashlib.sha256).hexdigest()
+    return {"x-hub-host": host, "x-hub-time": stamp, "x-hub-nonce": nonce,
+            "x-hub-principal": packed, "x-hub-signature": sig}
+
+
+async def forward(url, method, path, body, signed, content_type="application/json", limit=262144):
+    async with (
+        httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=30) as client,
+        client.stream(method, url.rstrip("/") + path, content=body,
+                      headers={**signed, "content-type": content_type}) as result,
+    ):
+        raw = bytearray()
+        async for chunk in result.aiter_bytes():
+            raw.extend(chunk)
+            if len(raw) > limit:
+                raise HTTPException(503, "Слишком большой ответ")
+        return httpx.Response(result.status_code, content=bytes(raw), headers=result.headers)
+
+
+def ensure_success(response):
     if response.status_code >= 400:
         try:
             code = response.json().get("code", "hub_error")
         except ValueError:
             code = "hub_error"
-        raise HTTPException(
-            response.status_code
-            if response.status_code in {401, 403, 404, 409, 413, 422, 429, 503}
-            else 503,
-            code,
-        )
-    if len(response.content) > 262144:
-        raise HTTPException(503, "Слишком большой ответ")
-    return response.json()
+        status = response.status_code if response.status_code in {401,403,404,409,413,422,429,503} else 503
+        raise HTTPException(status, code)
+
+
+async def proxy(request: Request, command: Command, host, actor, credential, scopes, capabilities=BASE_CAPS):
+    key, mapping, url = browser_access(request, command.scope_id, actor, credential, scopes)
+    action = command.action
+    method, path, payload = "GET", "/v1/conversations", {}
+    if action == "create":
+        method = "POST"
+    elif action == "workspace":
+        method, path, payload = "POST", "/v1/workspace", command.payload
+    elif action in {"history", "message", "cancel"}:
+        if not command.conversation_id:
+            raise HTTPException(422, "Выберите диалог")
+        path += "/" + str(command.conversation_id)
+        if action == "message":
+            method, path, payload = "POST", path + "/messages", command.payload
+        elif action == "cancel":
+            if not command.job_id:
+                raise HTTPException(422, "Нет активного ответа")
+            method, path = "POST", path + "/jobs/" + str(command.job_id) + "/cancel"
+    if action not in {"message", "workspace"} and command.payload:
+        raise HTTPException(422, "Лишние параметры")
+    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode() if method == "POST" else b""
+    if len(raw) > 6500:
+        raise HTTPException(413, "Слишком длинный запрос")
+    signed = headers(key, host, actor, mapping[command.scope_id], command.scope_id, capabilities, method, path, raw)
+    try:
+        response = await forward(url, method, path, raw, signed)
+    except httpx.HTTPError:
+        raise HTTPException(503, "Помощник временно недоступен") from None
+    ensure_success(response)
+    try:
+        return response.json()
+    except ValueError:
+        raise HTTPException(503, "Помощник временно недоступен") from None
+
+
+async def file_proxy(request, scope_id, fid, host, actor, credential, scopes, capabilities=BASE_CAPS):
+    method = "GET" if fid else "POST"
+    key, mapping, url = browser_access(request, scope_id, actor, credential, scopes, mutation=method == "POST")
+    if method == "POST" and "knowledge.manage" not in capabilities:
+        raise HTTPException(403, "Нет права загружать материалы")
+    path = "/v1/files" + ("/" + str(uuid.UUID(str(fid))) if fid else "")
+    raw = await read_bytes(request, 2 * 1024 * 1024 + 16384) if method == "POST" else b""
+    content_type = request.headers.get("content-type", "")
+    if method == "POST" and (not content_type.startswith("multipart/form-data;") or len(content_type) > 200):
+        raise HTTPException(422, "Выберите файл")
+    signed = headers(key, host, actor, mapping[scope_id], scope_id, capabilities, method, path, raw)
+    try:
+        response = await forward(url, method, path, raw, signed, content_type, 2 * 1024 * 1024 + 16384)
+    except httpx.HTTPError:
+        raise HTTPException(503, "Материалы временно недоступны") from None
+    ensure_success(response)
+    return response
 
 
 def actor_id(host, native, issuer=None, subject=None):
     expected = os.getenv("AI_HUB_IDENTITY_ISSUER", "")
-    key = (
-        ("oidc\0" + issuer + "\0" + subject)
-        if expected and issuer == expected and subject
-        else host + "\0" + str(native)
-    )
-    return hashlib.sha256(key.encode()).hexdigest()
+    text = "oidc\0" + issuer + "\0" + subject if expected and issuer == expected and subject else host + "\0" + str(native)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def admin_html(base, home):
+    # Both values are fixed native router constants, never browser inputs.
+    return ('<!doctype html><html lang="ru"><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>Помощник · Соло-PR</title><body>'
+            '<script type="module" src="' + base + '/control.js" data-hub-control data-base="'
+            + base + '" data-home="' + home + '"></script></body></html>')

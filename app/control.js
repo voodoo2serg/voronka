@@ -1,0 +1,184 @@
+/** Shared native management page. Every operation is reauthorized by the host and Hub. */
+const script = document.querySelector('script[data-hub-control]');
+const base = script?.dataset.base;
+const home = script?.dataset.home;
+const root = document.createElement('main');
+document.body.append(root);
+const shadow = root.attachShadow({mode:'open'});
+let meta, caps=[], scope, tab='memory', epoch=0, timer;
+const labels={candidate:'Предложено',review:'На проверке',approved:'Утверждено',rejected:'Отклонено',revoked:'Не используется',READY:'Готов',QUARANTINED:'Не прошёл проверку',STAGED:'Ожидает проверки',PENDING:'Публикуется',ACTIVE:'Опубликован',REVOKED:'Не используется',CREATED:'Создано',PLANNING:'Подготовка',VALIDATING:'Проверка',SIMULATING:'Предпросмотр',APPROVAL:'Ждёт подтверждения',RUNNING:'Выполняется',VERIFYING:'Проверка результата',COMPLETED:'Готово',FAILED:'Ошибка',BLOCKED:'Приостановлено',PARTIAL:'Выполнено частично',CANCELLED:'Остановлено'};
+const errors={capability_required:'Недостаточно прав.',version_conflict:'Данные изменились. Обновите список.',agent_test_required:'Сначала завершите проверку этой версии помощника.',knowledge_not_configured:'Подключите сервис знаний в настройках.',storage_probe_failed:'Не удалось проверить доступ к хранилищу.',knowledge_probe_failed:'Не удалось проверить сервис знаний.',storage_not_configured:'Подключите хранилище в настройках.',encryption_not_configured:'Администратору сервера нужно подключить защиту данных.',scanner_not_configured:'Проверка файлов ещё не подключена.',scanner_unavailable:'Проверка файлов временно недоступна.',context_limit:'Для текущей модели нужно сократить вопрос или обязательные заметки.',knowledge_not_ready:'Материалы ещё не готовы к использованию.',invalid_request:'Проверьте заполненные поля.',parent_not_running:'Задание уже остановлено.'};
+function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
+function field(label,type='text',value=''){const wrap=el('label',label);const input=type==='textarea'?el('textarea'):el('input');if(type!=='textarea')input.type=type;input.value=value;wrap.append(input);return [wrap,input];}
+function button(text,run,cls=''){const node=el('button',text,cls);node.type='button';node.onclick=async()=>{if(node.disabled)return;node.disabled=true;try{await run();}catch(e){notify(e.message,true);}finally{node.disabled=false;}};return node;}
+function select(label,options,value){const wrap=el('label',label),node=el('select');node.setAttribute('aria-label',label);for(const [v,t] of options){const o=el('option',t);o.value=v;node.append(o);}if(value!==undefined)node.value=value;wrap.append(node);return [wrap,node];}
+function check(label,value=false){const wrap=el('label','', 'check'),node=el('input');node.type='checkbox';node.checked=value;wrap.append(node,document.createTextNode(label));return [wrap,node];}
+function notify(text,bad=false){const node=shadow.getElementById('notice');if(node){node.textContent=text;node.className=bad?'bad':'';}}
+async function raw(action,payload={}){
+ const stamp=epoch;
+ const response=await fetch(base+'/request',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','x-hub-csrf':meta.csrf},body:JSON.stringify({action,scope_id:scope,...payload})});
+ if(stamp!==epoch)throw Error('Проект изменился.');
+ let data;try{data=await response.json();}catch{throw Error('Сервис временно недоступен.');}
+ if(!response.ok){if([401,403].includes(response.status)){shadow.getElementById('content')?.replaceChildren();throw Error('Доступ изменился. Обновите страницу.');}throw Error(errors[data.detail||data.code]||'Не удалось выполнить действие. Попробуйте ещё раз.');}
+ if(stamp!==epoch)throw Error('Проект изменился.');
+ return data;
+}
+const call=(op,data={},id=null,revision=null)=>raw('workspace',{payload:{op,data,id,expected_revision:revision}});
+function card(title,text){const node=el('article');node.append(el('h3',title));if(text)node.append(el('p',text));return node;}
+function statusLabel(value){return labels[value]||value;}
+async function boot(){
+ try{
+  const response=await fetch(base+'/meta',{credentials:'same-origin',cache:'no-store'});
+  if(!response.ok)throw Error('Войдите в сервис, чтобы открыть помощника.');
+  meta=await response.json();if(!meta.enabled)throw Error('Помощник пока выключен.');
+  scope=meta.scopes[0]?.id;
+  caps=(await call('status')).capabilities;
+  shell();await render();
+ }catch(e){shadow.replaceChildren(el('p',e.message));const link=el('a','Вернуться в сервис');link.href=home||'/';shadow.append(link);}
+}
+function shell(){
+ shadow.innerHTML='<style>:host{font:16px/1.5 system-ui;color:#293d49}*{box-sizing:border-box}main{max-width:1120px;margin:auto;padding:24px 18px 64px}header{display:flex;align-items:center;gap:14px;flex-wrap:wrap}h1{font-size:clamp(26px,4vw,36px);margin:0}h2{font-size:23px;margin:12px 0}h3{font-size:18px;margin:0 0 8px}a{color:#8e4235}nav{display:flex;gap:8px;overflow:auto;padding:20px 0}button,input,textarea,select{font:inherit;min-height:44px;border:1px solid #b9b8ad;border-radius:10px;padding:10px;background:#fff;color:#293d49;max-width:100%}button{cursor:pointer}button:disabled{opacity:.55;cursor:default}button.active,.accent{background:#a65343;color:#fff;border-color:#a65343}nav button{white-space:nowrap}article,form,.panel{background:#fff;border:1px solid #dfd6c6;border-radius:14px;padding:18px;margin:14px 0}label{display:grid;gap:6px;margin:12px 0}input,textarea,select{width:100%}textarea{min-height:100px;resize:vertical}.check{display:flex;align-items:center;gap:9px}.check input{width:20px;min-height:20px}.actions{display:flex;gap:8px;flex-wrap:wrap}.muted{color:#4b5d6c;font-size:14px}.badge{display:inline-block;background:#edf1e9;color:#33442f;border-radius:18px;padding:4px 10px;font-size:13px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:65vh;overflow:auto;font-size:13px}.bad{color:#a12924}#notice{min-height:26px}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid #daa520;outline-offset:2px}@media(max-width:600px){main{padding:18px 12px}.actions button{flex:1}article,form,.panel{padding:14px}}</style><main><header><h1>Помощник · Соло-PR</h1><a id="home">Вернуться в сервис</a></header><div id="project"></div><nav aria-label="Разделы помощника"></nav><p id="notice" role="status"></p><section id="content"></section></main>';
+ document.body.style.margin='0';document.body.style.background='#fdf5e6';
+ shadow.getElementById('home').href=home||'/';
+ const [wrap,project]=select('Проект',meta.scopes.map(x=>[x.id,x.name]),scope);shadow.getElementById('project').append(wrap);
+ project.onchange=async()=>{scope=project.value;epoch++;clearTimeout(timer);shadow.getElementById('content').replaceChildren();shadow.querySelector('nav').replaceChildren();try{caps=(await call('status')).capabilities;tab='memory';shell();await render();}catch(e){notify(e.message,true);}};
+ const tabs=[['memory','Заметки'],['history','Переписка'],['jobs','Задания']];
+ if(caps.includes('knowledge.manage'))tabs.push(['knowledge','Материалы']);
+ if(caps.includes('hub.manage'))tabs.push(['agents','Помощники'],['settings','Настройки']);
+ if(caps.includes('inspect'))tabs.push(['inspect','Разбор ответа']);
+ for(const [key,name] of tabs){const b=button(name,async()=>{tab=key;await render();});b.dataset.tab=key;shadow.querySelector('nav').append(b);}
+}
+async function render(){
+ clearTimeout(timer);notify('');const content=shadow.getElementById('content');content.replaceChildren();
+ for(const b of shadow.querySelectorAll('nav button'))b.classList.toggle('active',b.dataset.tab===tab);
+ const target=el('div');content.append(target);
+ try{await ({memory,history,jobs,knowledge,agents,settings,inspect}[tab]||memory)(target);}catch(e){notify(e.message,true);}
+}
+async function memory(target){
+ target.append(el('h2','Заметки для следующих ответов'));
+ const form=el('form');const [label,text]=field('Что запомнить','textarea');text.maxLength=500;
+ const [vLabel,visibility]=select('Кому доступно',[['personal','Только мне'],['workspace','Участникам проекта']]);
+ const [kLabel,kind]=select('Тип заметки',[['preference','Предпочтение'],['fact','Факт'],['decision','Решение'],['lesson','Опыт'],['rule','Предложение правила']]);
+ const [cLabel,confirm]=check('Это учебный пример без персональных данных');
+ form.append(label,vLabel,kLabel,cLabel,button('Предложить заметку',async()=>{if(!confirm.checked||!text.value.trim())throw Error('Заполните заметку и подтвердите учебный пример.');await call('memory.propose',{text:text.value,kind:kind.value,visibility:visibility.value,source:{kind:'manual'},synthetic_confirmed:true});await render();},'accent'));form.onsubmit=e=>e.preventDefault();target.append(form);
+ const data=await call('memory.list');
+ if(!data.items.length)target.append(el('p','Заметок пока нет.'));
+ for(const m of data.items){
+  const node=card(m.text);node.append(el('span',statusLabel(m.state),'badge'),el('p',m.visibility==='personal'?'Личная заметка':'Заметка проекта','muted'));
+  node.append(el('p',m.source.kind==='manual'?'Источник: введено вручную':m.source.kind==='message'?'Источник: переписка':'Источник: материал','muted'));
+  const actions=el('div',undefined,'actions');
+  const permitted=m.visibility==='personal'||caps.includes('memory.review');
+  if(permitted){
+   if(m.state==='candidate')actions.append(button('Проверить',async()=>{await call('memory.review',{},m.id,m.revision);await render();}));
+   if(m.state==='review')actions.append(button('Утвердить',async()=>{await call('memory.approve',{},m.id,m.revision);await render();},'accent'));
+   if(['candidate','review'].includes(m.state))actions.append(button('Отклонить',async()=>{await call('memory.reject',{},m.id,m.revision);await render();}));
+   if(m.state==='approved'){
+    actions.append(button('Заменить',async()=>{const [w,t]=field('Новая формулировка','textarea',m.text);node.append(w,button('Передать на проверку',async()=>{await call('memory.supersede',{text:t.value},m.id,m.revision);await render();}));}));
+    actions.append(button('Не использовать',async()=>{await call('memory.revoke',{},m.id,m.revision);await render();}));
+   }
+  }
+  node.append(actions);target.append(node);
+ }
+}
+async function settings(target){
+ target.append(el('h2','Настройки'));
+ const current=await call('settings.get'),available=await call('agents.list');const spec=current.spec;
+ const [mLabel,mode]=select('Режим',[['local-only','Локальная модель'],['free-only','Без платных вызовов'],['adaptive','Автоматический выбор'],['quality-priority','Приоритет качества'],['fixed-model','Закреплённая модель']],spec.mode);
+ const [aLabel,agent]=select('Помощник по умолчанию',[['','Стандартный'],...available.published.filter(x=>x.agent_key!=='default').map(x=>[x.id,x.spec.name+' · версия '+x.revision])],spec.default_agent_id||'');
+ const [memLabel,mem]=check('Использовать утверждённые заметки',spec.memory),[knLabel,kn]=check('Использовать опубликованные материалы',spec.knowledge),[enLabel,en]=check('Помощник включён в этом проекте',spec.enabled);
+ const thresholds=spec.thresholds.map((v,i)=>{const [w,n]=field('Порог '+(i+1)+' (%)','number',v);n.min='1';n.max='100';n.step='1';return [w,n];});
+ const limits=el('details');limits.append(el('summary','Предупреждения о заполнении контекста'));for(const [w] of thresholds)limits.append(w);
+ const panel=el('div',undefined,'panel');panel.append(limits,mLabel,aLabel,memLabel,knLabel,enLabel,el('p','Внешние модели и платные вызовы отключены.','muted'),button('Сохранить',async()=>{await call('settings.save',{...spec,thresholds:thresholds.map(([,n])=>Number(n.value)),mode:mode.value,default_agent_id:agent.value||null,memory:mem.checked,knowledge:kn.checked,enabled:en.checked},null,current.revision);notify('Настройки сохранены.');},'accent'));target.append(panel);
+ target.append(el('h2','Подключения'));
+ const connections=await call('connections.status');
+ for(const c of connections.items){const row=el('div',undefined,'panel');row.append(el('p',(c.kind==='storage'?'Хранилище':'Знания')+': '+(c.configured?'настроено':'не настроено')));row.append(button('Проверить '+(c.kind==='storage'?'хранилище':'знания'),async()=>{await call('connections.test',{kind:c.kind});notify('Подключение работает.');}));target.append(row);}
+ const [tLabel,type]=select('Сервис',[['storage','Хранилище MinIO'],['raga','Знания RAGA']]);
+ const [keyLabel,key]=field('Access key'),[secretLabel,secret]=field('Secret key / токен','password');
+ secret.autocomplete='new-password';const connection=el('div',undefined,'panel');connection.append(tLabel,keyLabel,secretLabel);
+ type.onchange=()=>{keyLabel.hidden=type.value!=='storage';key.value='';secret.value='';};
+ connection.append(button('Сохранить подключение',async()=>{const data=type.value==='storage'?{kind:'storage',access_key:key.value,secret_key:secret.value}:{kind:'raga',token:secret.value};await call('connections.save',data);key.value='';secret.value='';await render();},'accent'));
+ target.append(connection);
+}
+async function knowledge(target){
+ target.append(el('h2','Материалы'),button('Обновить',render));
+ const [fLabel,file]=field('Загрузить материал','file');file.accept='.md,.txt,.json,.pdf,.docx';
+ const [cLabel,confirm]=check('Это учебный материал без персональных данных');
+ const upload=el('div',undefined,'panel');upload.append(fLabel,cLabel,button('Загрузить',async()=>{
+  if(!file.files[0]||!confirm.checked)throw Error('Выберите файл и подтвердите учебный материал.');
+  const stamp=epoch;const form=new FormData();form.append('file',file.files[0]);form.append('synthetic_confirmed','true');
+  const response=await fetch(base+'/files?scope_id='+encodeURIComponent(scope),{method:'POST',credentials:'same-origin',headers:{'x-hub-csrf':meta.csrf},body:form});
+  if(stamp!==epoch)throw Error('Проект изменился.');
+  if(!response.ok){let d={};try{d=await response.json();}catch{}throw Error(errors[d.detail||d.code]||'Не удалось загрузить файл.');}
+  await render();
+ },'accent'));target.append(upload);
+ const data=await call('files.list');
+ for(const f of data.items){
+  const node=card(f.name);node.append(el('span',statusLabel(f.state),'badge'));if(f.state==='QUARANTINED')node.append(el('p',f.reason==='synthetic_text_only'?'В материале есть контакты или данные, похожие на секрет. Подготовьте учебную копию.':'Файл не прошёл проверку безопасности.','muted'));const actions=el('div',undefined,'actions');
+  if(f.state==='READY'){
+   actions.append(button('Использовать в ответах',async()=>{await call('knowledge.publish',{file_id:f.id,title:f.name});await render();},'accent'));
+   const a=el('a','Скачать');a.href=base+'/files/'+encodeURIComponent(f.id)+'?scope_id='+encodeURIComponent(scope);actions.append(a);
+  }
+  if(f.state==='STAGED')actions.append(button('Повторить проверку',async()=>{await call('files.reconcile',{},f.id);await render();}));
+  if(f.state!=='REVOKED')actions.append(button('Не использовать',async()=>{await call('files.revoke',{},f.id);await render();}));
+  node.append(actions);target.append(node);
+ }
+ const docs=await call('knowledge.list');target.append(el('h2','В ответах помощника'));
+ for(const d of docs.items){
+  const node=card(d.title);node.append(el('span',statusLabel(d.state),'badge'),el('p','Версия '+d.revision,'muted'));
+  if(d.state!=='REVOKED')node.append(button('Не использовать',async()=>{await call('knowledge.revoke',{},d.id,d.revision);await render();}));
+  target.append(node);
+ }
+ if(docs.items.some(x=>x.state==='PENDING'))timer=setTimeout(()=>{if(tab==='knowledge')render();},5000);
+}
+async function agents(target){
+ target.append(el('h2','Помощники'));
+ const data=await call('agents.list');const form=el('div',undefined,'panel');
+ const [nLabel,name]=field('Название'),[iLabel,instructions]=field('Как должен отвечать помощник','textarea');
+ instructions.maxLength=300;
+ const [kLabel,kind]=select('Назначение',[['ASSISTANT','Помощник'],['WRITER','Автор текстов'],['HELP','Справка'],['DIAGNOSTIC','Диагностика'],['BUILDER','Конструктор'],['DIALOG','Диалог']]);
+ const [memLabel,mem]=check('Использовать утверждённые заметки',true),[knLabel,kn]=check('Использовать опубликованные материалы');
+ let editing=null;
+ form.append(nLabel,iLabel,kLabel,memLabel,knLabel,button('Сохранить черновик',async()=>{const spec={name:name.value,kind:kind.value,instructions:instructions.value,model:'llama3.2:1b',autonomy:1,tools:[],memory:mem.checked,knowledge:kn.checked};await call('agents.save',spec,editing?.id||null,editing?.revision||null);await render();},'accent'));target.append(form);
+ for(const d of data.drafts){
+  const node=card(d.spec.name,'Черновик');node.append(button('Изменить',async()=>{editing=d;name.value=d.spec.name;instructions.value=d.spec.instructions;kind.value=d.spec.kind;mem.checked=d.spec.memory;kn.checked=d.spec.knowledge;name.focus();}));
+  const [testLabel,testQuestion]=field('Вопрос для проверки','textarea','Напиши краткое приветствие');testQuestion.maxLength=200;node.append(testLabel);
+  node.append(button('Проверить',async()=>{const test=await call('agents.test',{text:testQuestion.value},d.id);notify('Проверяю помощника…');const poll=async()=>{const h=await raw('history',{conversation_id:test.conversation_id});const j=h.jobs.find(x=>x.id===test.job_id);if(j&&['COMPLETED','FAILED','CANCELLED'].includes(j.state)){notify(j.state==='COMPLETED'?'Проверка пройдена. Можно опубликовать.':'Проверка не прошла.',j.state!=='COMPLETED');return;}timer=setTimeout(poll,1500);};await poll();}));
+  node.append(button('Опубликовать',async()=>{await call('agents.publish',{},d.id,d.revision);await render();},'accent'));target.append(node);
+ }
+ for(const a of data.published){
+  const node=card(a.spec.name,'Опубликован · версия '+a.revision);
+  node.append(button('Создать копию',async()=>{editing=null;name.value=a.spec.name+' — копия';instructions.value=a.spec.instructions;kind.value=a.spec.kind;mem.checked=a.spec.memory;kn.checked=a.spec.knowledge;name.focus();}));target.append(node);
+ }
+}
+async function history(target){
+ target.append(el('h2','Переписка'));
+ const conversations=await raw('list');
+ const [w,cid]=select('Диалог',conversations.items.map(x=>[x.id,new Date(x.created*1000).toLocaleString('ru-RU')]));target.append(w);
+ const [qLabel,q]=field('Найти в моей переписке');const results=el('div');target.append(qLabel,button('Найти',async()=>{const data=await call('history.search',{query:q.value});results.replaceChildren();for(const item of data.items)results.append(card(item.role==='user'?'Вы':'Помощник',item.content));}),results);
+ if(caps.includes('history.export'))target.append(button('Скачать переписку',async()=>{
+  if(!cid.value)throw Error('Пока нет диалогов.');let after=0,items=[];for(let i=0;i<1000;i++){const page=await call('history.export',{conversation_id:cid.value,after});items.push(...page.items);if(!page.has_more)break;if(i===999)throw Error("Переписка слишком велика для одной выгрузки.");after=page.after;}
+  const url=URL.createObjectURL(new Blob([JSON.stringify({messages:items},null,2)],{type:'application/json'}));const a=el('a');a.href=url;a.download='Переписка Соло-PR.json';a.click();URL.revokeObjectURL(url);
+ }));
+}
+async function jobs(target){
+ target.append(el('h2','Задания'));
+ const [w,text]=field('Учебное задание','textarea');text.maxLength=200;const [rLabel,review]=check('Подтвердить перед выполнением');
+ target.append(w,rLabel,button('Подготовить задание',async()=>{const cid=(await raw('create')).id;const steps=[];if(review.checked)steps.push({key:'review',operation:'human.review',input:{text:'Подтверждение'},depends_on:[]});steps.push({key:'answer',operation:'agent.invoke',input:{text:text.value},depends_on:review.checked?['review']:[]});await call('jobs.create',{conversation_id:cid,operation_key:crypto.randomUUID(),steps});await render();},'accent'));
+ const data=await call('jobs.list');
+ for(const j of data.items){
+  const node=card(j.title||'Задание',new Date(j.created*1000).toLocaleString('ru-RU'));for(const r of j.outputs||[])if(r.output.text)node.append(el('p',r.output.text));node.append(el('span',statusLabel(j.state),'badge'));
+  if(['CREATED','PLANNING','VALIDATING','SIMULATING','BLOCKED','APPROVAL'].includes(j.state))node.append(button(j.state==='APPROVAL'?'Подтвердить':'Продолжить',async()=>{await call('jobs.advance',{expected_state:j.state},j.id);await render();}));
+  if(!['COMPLETED','FAILED','CANCELLED'].includes(j.state))node.append(button('Остановить',async()=>{await call('jobs.cancel',{},j.id);await render();}));target.append(node);
+ }
+ if(data.items.some(x=>x.state==='RUNNING'))timer=setTimeout(()=>{if(tab==='jobs')render();},2000);
+}
+async function inspect(target){
+ target.append(el('h2','Разбор ответа'));
+ const conversations=await raw('list');const [w,cid]=select('Диалог',conversations.items.map(x=>[x.id,new Date(x.created*1000).toLocaleString('ru-RU')]));
+ const [jLabel,jid]=select('Ответ',[]),[cLabel,details]=check('Показать отправленный контекст');
+ const output=el('pre');target.append(w,jLabel,cLabel);
+ const refresh=async()=>{jid.replaceChildren();if(!cid.value)return;const h=await raw('history',{conversation_id:cid.value});for(const j of h.jobs){const o=el('option',new Date(j.created*1000).toLocaleString('ru-RU')+' · '+statusLabel(j.state));o.value=j.id;jid.append(o);}};
+ cid.onchange=refresh;await refresh();
+ target.append(button('Открыть разбор',async()=>{if(!jid.value)throw Error('Сначала получите ответ помощника.');const data=await call('trace.get',{include_payload:details.checked},jid.value);output.textContent=JSON.stringify(data,null,2);}),output);
+}
+if(base?.startsWith('/api/'))boot();
