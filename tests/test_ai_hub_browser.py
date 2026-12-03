@@ -21,8 +21,8 @@ def test_copilot_native_session_history_and_logout(crm, monkeypatch, tmp_path, w
     from hub.api import create_app
     from hub.config import Settings
 
-    # HTTP-only fixture; production keeps the default Secure cookie over HTTPS.
-    monkeypatch.setenv("CRM_COOKIE_SECURE", "0")
+    # Browser routes simulate the production HTTPS origin with Secure cookies.
+    monkeypatch.setenv("CRM_COOKIE_SECURE", "1")
     key = "synthetic-bridge-key-for-isolated-browser-test-only"
     for name, value in [
         ("keys", {"voronka": key}), ("bindings", {"voronka": {"p": "fixture-workspace"}}),
@@ -34,7 +34,7 @@ def test_copilot_native_session_history_and_logout(crm, monkeypatch, tmp_path, w
         "AI_HUB_ENABLED": "1", "AI_HUB_URL": "http://hub-api:8090",
         "AI_HUB_BRIDGE_KEY_FILE": str(tmp_path / "key"),
         "AI_HUB_BINDINGS_FILE": str(tmp_path / "host-bindings"),
-        "AI_HUB_BROWSER_ORIGINS": "http://crm.test"
+        "AI_HUB_BROWSER_ORIGINS": "https://crm.test"
     }.items():
         monkeypatch.setenv(name, value)
 
@@ -60,7 +60,7 @@ def test_copilot_native_session_history_and_logout(crm, monkeypatch, tmp_path, w
     def serve(route):
         req = route.request
         path = urlparse(req.url).path
-        if not req.url.startswith("http://crm.test/"):
+        if not req.url.startswith("https://crm.test/"):
             route.abort()
             return
         if path.startswith("/api/"):
@@ -86,7 +86,7 @@ def test_copilot_native_session_history_and_logout(crm, monkeypatch, tmp_path, w
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)[:200]))
             page.route("**/*", serve)
-            page.goto("http://crm.test/crm/?breakglass=1")
+            page.goto("https://crm.test/crm/?breakglass=1")
             expect(page.locator("solo-copilot #launch")).to_have_count(0)
             page.get_by_label("Логин", exact=True).fill("owner")
             page.get_by_label("Пароль", exact=True).fill("owner-password-123")

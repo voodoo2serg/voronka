@@ -2,8 +2,6 @@ name: G1 Copilot acceptance
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: ["codex/g1-first-copilot-20261203"]
 permissions:
   contents: read
 jobs:
