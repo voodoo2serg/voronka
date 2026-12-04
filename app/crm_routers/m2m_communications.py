@@ -463,7 +463,7 @@ def m2m_segment_export(
     Unlike GET /contacts (profile/tag projection only), this returns person_id,
     contact_point_id and channel address for candidates that pass send_allowed.
     """
-    from app.crm_models import ContactPoint, Person
+    from app.crm_models import ContactPoint, Person, Consent
     from app import person_graph as graph
 
     _body, principal = auth_ctx
@@ -537,6 +537,7 @@ def m2m_segment_export(
                     sendable_index += 1
                     continue
                 sendable_index += 1
+                consent = db.scalar(select(Consent).where(Consent.contact_point_id == cp.id, Consent.purpose == body.purpose))
                 items.append(
                     {
                         "person_id": person.id,
@@ -544,6 +545,11 @@ def m2m_segment_export(
                         "channel": cp.channel,
                         "address": cp.normalized_value,
                         "verified": bool(cp.verified),
+                        "profile_stopped": bool(profile.stopped),
+                        "consent_status": consent.status if consent else "unknown",
+                        "consent_source": str(consent.evidence or "")[:500] if consent else "",
+                        "consent_received_at": consent.effective_at.isoformat() if consent and consent.effective_at else None,
+                        "marketing_consent_claimed": bool((profile.extra or {}).get("marketing_consent_claimed")),
                         "reachable": bool(cp.reachable),
                         "display_name": person.display_name or profile.name,
                         "profile_id": profile.id,
@@ -1309,7 +1315,7 @@ async def m2m_communications_ingest(
         raise HTTPException(422, str(exc)) from exc
     if body.status not in {"queued", "accepted", "failed"}:
         raise HTTPException(422, "status must be queued|accepted|failed")
-    if body.purpose not in {"marketing", "transactional", "service", "analytics"}:
+    if body.purpose not in {"marketing", "transactional", "service", "analytics", "individual"}:
         raise HTTPException(422, "Неизвестная цель")
     preview = _reject_html_preview(body.body_preview)
     communication_key = _default_communication_key(body.external_event_key, body.communication_key)
@@ -1837,3 +1843,4 @@ async def m2m_scenario_version_status(
             "run_counts": counts,
             "run_total": len(runs),
         }
+
