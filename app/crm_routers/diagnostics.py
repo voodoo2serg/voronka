@@ -30,8 +30,10 @@ from app.crm_service import uid
 from app.db import Contact as FunnelContact
 from app.db import Project, Session, now
 from app.person_graph import address_hash, upsert_contact_point
+from app.crm_routers.surveys import router as surveys_router
 
 router = APIRouter()
+router.include_router(surveys_router)
 
 
 from app.crm_deps import crm_actor,staff_owner
@@ -331,3 +333,4 @@ async def _receive_diagnostic(request: Request):
         except IntegrityError as exc:
             raise HTTPException(503, "Retry diagnostic delivery") from exc
         return {"diagnostic_id": body.diagnostic_id, "person_id": person.id, "identity_status": "provisional"}
+
