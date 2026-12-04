@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: voodoo2serg/AI_hub_solo
-          ref: 8f3b7ae07c04152829c231ec353335d5938997af
+          ref: acbcbf7b3d50a1474b3a5b7894d36095148955fa
           path: hub-source
       - uses: actions/setup-python@v5
         with:
@@ -35,7 +35,9 @@ jobs:
           HUB_FIXTURE_PYTHON: ${{ runner.temp }}/hub-venv/bin/python
           G1_HUB_SOURCE: ${{ github.workspace }}/hub-source
           G1_BROWSER_ARTIFACTS: ${{ runner.temp }}/g1-browser-artifacts
-        run: pytest -q tests/test_ai_hub_browser.py
+        run: |
+          pytest -q tests/test_ai_hub_browser.py
+          G1_FIXTURE_MODEL=gemma4:e4b pytest -q tests/test_ai_hub_browser.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
