@@ -68,14 +68,24 @@ def csrf(key, actor, credential):
     return hmac.new(key.encode(), text.encode(), hashlib.sha256).hexdigest()
 
 
+def data_class(scope_id, workspace):
+    # Separate server file, scoped to native IDs; never accepted from the browser.
+    try:
+        value=json.loads(pathlib.Path(os.environ['AI_HUB_WORKING_BINDINGS_FILE']).read_text())
+        if not isinstance(value,dict) or any(not isinstance(k,str) or not isinstance(v,str) for k,v in value.items()):return 'synthetic'
+        return 'production' if value.get(scope_id)==workspace else 'synthetic'
+    except (OSError,ValueError,TypeError,KeyError):return 'synthetic'
+
+
 def metadata(actor, credential, scopes, capabilities=BASE_CAPS):
     cfg = config()
     if not cfg or not credential:
         return {"enabled": False, "scopes": []}
     key, mapping, _ = cfg
-    visible = [{"id": str(x["id"]), "name": str(x["name"])} for x in scopes if str(x["id"]) in mapping]
+    visible = [{"id": str(x["id"]), "name": str(x["name"]), "data_class":data_class(str(x['id']),mapping[str(x['id'])])} for x in scopes if str(x["id"]) in mapping]
+    profiles={x['data_class'] for x in visible}
     return {"enabled": bool(visible), "scopes": visible, "csrf": csrf(key, actor, credential),
-            "profile": "synthetic", "capabilities": list(capabilities)}
+            "profile": next(iter(profiles)) if len(profiles)==1 else "mixed" if profiles else "synthetic", "capabilities": list(capabilities)}
 
 
 def browser_access(request, scope_id, actor, credential, scopes, mutation=True):
@@ -99,7 +109,7 @@ def browser_access(request, scope_id, actor, credential, scopes, mutation=True):
 
 def headers(key, host, actor, workspace, scope_id, capabilities, method, path, raw):
     principal = {"actor": actor, "workspace": workspace, "scope": scope_id,
-                 "audience": "solo-ai-hub", "data_class": "synthetic", "caps": sorted(capabilities)}
+                 "audience": "solo-ai-hub", "data_class": data_class(scope_id,workspace), "caps": sorted(capabilities)}
     packed = base64.urlsafe_b64encode(json.dumps(principal, sort_keys=True, separators=(",", ":")).encode()).decode().rstrip("=")
     stamp = str(int(time.time()))
     nonce = str(uuid.uuid4())

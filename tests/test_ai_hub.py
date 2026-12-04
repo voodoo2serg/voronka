@@ -42,3 +42,20 @@ def test_widget_is_static_not_a_privileged_session(crm):
  response=crm.client.get('/api/crm/ai/widget.js')
  assert response.status_code==200
  assert 'solo-copilot' in response.text
+
+def test_working_project_uses_server_policy_and_preserves_native_acl(crm,hub_config,monkeypatch,tmp_path):
+ import base64
+ working=tmp_path/'working-bindings';working.write_text(json.dumps({'p':'fixture-workspace'}))
+ monkeypatch.setenv('AI_HUB_WORKING_BINDINGS_FILE',str(working))
+ crm.client.headers['Authorization']='Bearer '+issue_session(456)
+ meta=crm.client.get('/api/crm/ai/meta').json()
+ assert meta['scopes'][0]['data_class']=='production'
+ headers={'Origin':'https://crm.example.test','X-Hub-CSRF':meta['csrf']}
+ body={'action':'create','scope_id':'p'}
+ assert crm.client.post('/api/crm/ai/request',json=body,headers=headers).status_code==200
+ packed=hub_config[-1][3]['x-hub-principal']
+ principal=json.loads(base64.urlsafe_b64decode(packed+'='*(-len(packed)%4)))
+ assert principal['data_class']=='production' and principal['scope']=='p'
+ assert crm.client.post('/api/crm/ai/request',json={**body,'scope_id':'secret'},headers=headers).status_code==403
+ working.write_text('{broken')
+ assert crm.client.get('/api/crm/ai/meta').json()['scopes'][0]['data_class']=='synthetic'
