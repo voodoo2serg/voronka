@@ -71,6 +71,7 @@ async function render(){
  clearTimeout(timer);notify('');const content=shadow.getElementById('content');content.replaceChildren();
  for(const b of shadow.querySelectorAll('nav button'))b.classList.toggle('active',b.dataset.tab===tab);
  const target=el('div');content.append(target);
+ if(activeModel.startsWith('google/')&&['builder','jobs','agents'].includes(tab)){target.append(card('Выберите локальную модель','Для этого раздела нужна Llama. Облачная модель доступна в диалоге с подтверждением передачи переписки.'),button('Открыть настройки',async()=>{tab='settings';await render();}));return;}
  try{await ({pilot,builder,memory,history,jobs,knowledge,agents,settings,inspect}[tab]||memory)(target);}catch(e){notify(e.message,true);}
 }
 async function memory(target){
