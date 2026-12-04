@@ -58,7 +58,7 @@ function shell(){
  document.body.style.margin='0';document.body.style.background='#fdf5e6';
  shadow.getElementById('home').href=home||'/';
  const [wrap,project]=select('Проект',meta.scopes.map(x=>[x.id,x.name]),scope);shadow.getElementById('project').append(wrap);
- project.onchange=async()=>{scope=project.value;builderId=null;epoch++;clearTimeout(timer);shadow.getElementById('content').replaceChildren();shadow.querySelector('nav').replaceChildren();try{caps=(await call('status')).capabilities;tab='memory';shell();await render();}catch(e){notify(e.message,true);}};
+ project.onchange=async()=>{scope=project.value;builderId=null;epoch++;clearTimeout(timer);shadow.getElementById('content').replaceChildren();shadow.querySelector('nav').replaceChildren();try{{const status=await call('status');caps=status.capabilities;activeModel=status.model||'llama3.2:1b';}tab='memory';shell();await render();}catch(e){notify(e.message,true);}};
  const tabs=[['memory','Заметки'],['history','Переписка'],['jobs','Задания']];
  if(caps.includes('builder.write'))tabs.unshift(['builder','Конструктор']);
  if(caps.includes('knowledge.manage'))tabs.push(['knowledge','Материалы']);
@@ -101,13 +101,15 @@ async function memory(target){
 }
 async function settings(target){
  target.append(el('h2','Настройки'));
- const current=await call('settings.get'),available=await call('agents.list');const spec=current.spec;
- const [mLabel,mode]=select('Режим',[['local-only','Локальная модель'],['free-only','Без платных вызовов'],['adaptive','Автоматический выбор'],['quality-priority','Приоритет качества'],['fixed-model','Закреплённая модель']],spec.mode);
- const [aLabel,agent]=select('Помощник по умолчанию',[['','Стандартный'],...available.published.filter(x=>x.agent_key!=='default'&&x.spec.model===activeModel).map(x=>[x.id,x.spec.name+' · версия '+x.revision])],spec.default_agent_id||'');
+ const current=await call('settings.get'),available=await call('agents.list'),catalog=await call('models.list');const spec=current.spec;
+ const [modelLabel,model]=select('Модель',catalog.items.map(x=>[x.name,x.name==='llama3.2:1b'?'Llama 1B — легче':x.name==='llama3.2:3b'?'Llama 3B':x.name]),spec.fixed_model);
+ const [mLabel,mode]=select('Режим',[['local-only','Локальная модель']],'local-only');
+ const [aLabel,agent]=select('Помощник по умолчанию',[['','Стандартный'],...available.published.filter(x=>x.agent_key!=='default'&&x.spec.model===activeModel).map(x=>[x.id,x.spec.name+' · версия '+x.revision])],available.published.some(x=>x.id===spec.default_agent_id&&x.agent_key!=='default'&&x.spec.model===activeModel)?spec.default_agent_id:'');
+ model.onchange=()=>{agent.replaceChildren();for(const [id,name] of [['','Стандартный'],...available.published.filter(x=>x.agent_key!=='default'&&x.spec.model===model.value).map(x=>[x.id,x.spec.name+' · версия '+x.revision])]){const option=el('option',name);option.value=id;agent.append(option);}agent.value='';};
  const [memLabel,mem]=check('Использовать утверждённые заметки',spec.memory),[knLabel,kn]=check('Использовать опубликованные материалы',spec.knowledge),[enLabel,en]=check('Помощник включён в этом проекте',spec.enabled);
  const thresholds=spec.thresholds.map((v,i)=>{const [w,n]=field('Порог '+(i+1)+' (%)','number',v);n.min='1';n.max='100';n.step='1';return [w,n];});
  const limits=el('details');limits.append(el('summary','Предупреждения о заполнении контекста'));for(const [w] of thresholds)limits.append(w);
- const panel=el('div',undefined,'panel');panel.append(limits,mLabel,aLabel,memLabel,knLabel,enLabel,el('p','Внешние модели и платные вызовы отключены.','muted'),button('Сохранить',async()=>{await call('settings.save',{...spec,thresholds:thresholds.map(([,n])=>Number(n.value)),mode:mode.value,fixed_model:activeModel,default_agent_id:agent.value||null,memory:mem.checked,knowledge:kn.checked,enabled:en.checked},null,current.revision);notify('Настройки сохранены.');},'accent'));target.append(panel);
+ const panel=el('div',undefined,'panel');panel.append(limits,modelLabel,mLabel,aLabel,memLabel,knLabel,enLabel,el('p','Внешние модели и платные вызовы отключены.','muted'),button('Сохранить',async()=>{await call('settings.save',{...spec,thresholds:thresholds.map(([,n])=>Number(n.value)),mode:mode.value,fixed_model:model.value,default_agent_id:agent.value||null,memory:mem.checked,knowledge:kn.checked,enabled:en.checked},null,current.revision);activeModel=model.value;await render();notify('Настройки сохранены.');},'accent'));target.append(panel);
  target.append(el('h2','Подключения'));
  const connections=await call('connections.status');
  for(const c of connections.items){const row=el('div',undefined,'panel');row.append(el('p',(c.kind==='storage'?'Хранилище':'Знания')+': '+(c.configured?'настроено':'не настроено')));row.append(button('Проверить '+(c.kind==='storage'?'хранилище':'знания'),async()=>{await call('connections.test',{kind:c.kind});notify('Подключение работает.');}));target.append(row);}
