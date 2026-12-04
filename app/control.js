@@ -103,8 +103,9 @@ async function settings(target){
  target.append(el('h2','Настройки'));
  const current=await call('settings.get'),available=await call('agents.list'),catalog=await call('models.list');const spec=current.spec;
  const [modelLabel,model]=select('Модель',catalog.items.map(x=>[x.name,x.name==='llama3.2:1b'?'Llama 1B — легче':x.name==='llama3.2:3b'?'Llama 3B':x.name]),spec.fixed_model);
- const [mLabel,mode]=select('Режим',[['local-only','Локальная модель'],['free-only','Без платных вызовов'],['adaptive','Автоматический выбор'],['quality-priority','Приоритет качества'],['fixed-model','Закреплённая модель']],spec.mode);
- const [aLabel,agent]=select('Помощник по умолчанию',[['','Стандартный'],...available.published.filter(x=>x.agent_key!=='default'&&x.spec.model===activeModel).map(x=>[x.id,x.spec.name+' · версия '+x.revision])],spec.default_agent_id||'');
+ const [mLabel,mode]=select('Режим',[['local-only','Локальная модель']],'local-only');
+ const [aLabel,agent]=select('Помощник по умолчанию',[['','Стандартный'],...available.published.filter(x=>x.agent_key!=='default'&&x.spec.model===activeModel).map(x=>[x.id,x.spec.name+' · версия '+x.revision])],available.published.some(x=>x.id===spec.default_agent_id&&x.agent_key!=='default'&&x.spec.model===activeModel)?spec.default_agent_id:'');
+ model.onchange=()=>{agent.replaceChildren();for(const [id,name] of [['','Стандартный'],...available.published.filter(x=>x.agent_key!=='default'&&x.spec.model===model.value).map(x=>[x.id,x.spec.name+' · версия '+x.revision])]){const option=el('option',name);option.value=id;agent.append(option);}agent.value='';};
  const [memLabel,mem]=check('Использовать утверждённые заметки',spec.memory),[knLabel,kn]=check('Использовать опубликованные материалы',spec.knowledge),[enLabel,en]=check('Помощник включён в этом проекте',spec.enabled);
  const thresholds=spec.thresholds.map((v,i)=>{const [w,n]=field('Порог '+(i+1)+' (%)','number',v);n.min='1';n.max='100';n.step='1';return [w,n];});
  const limits=el('details');limits.append(el('summary','Предупреждения о заполнении контекста'));for(const [w] of thresholds)limits.append(w);
