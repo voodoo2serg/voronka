@@ -9,7 +9,7 @@ let meta, caps=[], activeModel='llama3.2:1b', scope, tab='memory', epoch=0, time
 const labels={GENERATING:'Подготовка',DRAFT:'Черновик',SIMULATED:'Проверено',APPROVED:'Согласовано',SAVED:'Сохранено',COMPENSATED:'Отменено',candidate:'Предложено',review:'На проверке',approved:'Утверждено',rejected:'Отклонено',revoked:'Не используется',READY:'Готов',QUARANTINED:'Не прошёл проверку',STAGED:'Ожидает проверки',PENDING:'Публикуется',ACTIVE:'Опубликован',REVOKED:'Не используется',CREATED:'Создано',PLANNING:'Подготовка',VALIDATING:'Проверка',SIMULATING:'Предпросмотр',APPROVAL:'Ждёт подтверждения',RUNNING:'Выполняется',VERIFYING:'Проверка результата',COMPLETED:'Готово',FAILED:'Ошибка',BLOCKED:'Приостановлено',PARTIAL:'Выполнено частично',CANCELLED:'Остановлено'};
 const errors={external_confirmation_required:'Облачная модель доступна только в диалоге с подтверждением передачи учебной переписки. Для заданий выберите локальную модель.',external_cost_check_required:'Облачная модель остановлена: администратору нужно проверить расходы.',pilot_report_not_found:'Отчёт не найден или недоступен.',pilot_report_integrity:'Не удалось подтвердить целостность отчёта. Обратитесь к администратору.',pilot_check_too_frequent:'Проверка уже выполняется или только что завершилась. Повторите через минуту.',builder_connections_required:'Администратору нужно подключить тестовые проекты CRM и Signal.',simulate_current_plan:'Сначала проверьте текущий план.',approval_stale:'Настройки изменились. Нужно повторное согласование.',plan_or_policy_changed:'План или настройки изменились. Подготовьте новый черновик.',native_builder_denied:'Не удалось подтвердить права или версию черновика в CRM/Signal.',approval_required:'Сначала согласуйте текущий план.',only_inactive_email_draft_supported:'Сейчас доступны только учебные email-цепочки без отправки.',builder_busy:'Дождитесь подготовки предыдущего черновика.',capability_required:'Недостаточно прав.',version_conflict:'Данные изменились. Обновите список.',agent_test_required:'Сначала завершите проверку этой версии помощника.',knowledge_not_configured:'Подключите сервис знаний в настройках.',storage_probe_failed:'Не удалось проверить доступ к хранилищу.',knowledge_probe_failed:'Не удалось проверить сервис знаний.',storage_not_configured:'Подключите хранилище в настройках.',encryption_not_configured:'Администратору сервера нужно подключить защиту данных.',scanner_not_configured:'Проверка файлов ещё не подключена.',scanner_unavailable:'Проверка файлов временно недоступна.',context_limit:'Для текущей модели нужно сократить вопрос или обязательные заметки.',knowledge_not_ready:'Материалы ещё не готовы к использованию.',invalid_request:'Проверьте заполненные поля.',parent_not_running:'Задание уже остановлено.'};
 function el(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;}
-function field(label,type='text',value=''){const wrap=el('label',label);const input=type==='textarea'?el('textarea'):el('input');if(type!=='textarea')input.type=type;input.value=value;wrap.append(input);return [wrap,input];}
+function field(label,type='text',value=''){const wrap=el('label',label);const input=type==='textarea'?el('textarea'):el('input');if(type!=='textarea')input.type=type;input.value=value;if(actionBusy){input.disabled=true;input.dataset.busyDisabled='1';}wrap.append(input);return [wrap,input];}
 let actionBusy=false;
 function button(text,run,cls=''){
  const node=el('button',text,cls),interrupt=text==='Остановить';node.type='button';
@@ -18,18 +18,18 @@ function button(text,run,cls=''){
  node.onclick=async()=>{
   if(node.disabled||(actionBusy&&!interrupt))return;
   if(!interrupt){
-   actionBusy=true;
-   for(const b of shadow.querySelectorAll('button:not([data-interrupt])'))if(!b.disabled){b.disabled=true;b.dataset.busyDisabled='1';}
+   actionBusy=true;notify('');
+   for(const b of shadow.querySelectorAll('button:not([data-interrupt]),input,select,textarea'))if(!b.disabled){b.disabled=true;b.dataset.busyDisabled='1';}
   }else node.disabled=true;
   try{await run();}catch(e){notify(e.message,true);}finally{
-   if(!interrupt){actionBusy=false;for(const b of shadow.querySelectorAll('button[data-busy-disabled]')){b.disabled=false;delete b.dataset.busyDisabled;}}
+   if(!interrupt){actionBusy=false;for(const b of shadow.querySelectorAll('[data-busy-disabled]')){b.disabled=false;delete b.dataset.busyDisabled;}}
    else node.disabled=false;
   }
  };
  return node;
 }
-function select(label,options,value){const wrap=el('label',label),node=el('select');node.setAttribute('aria-label',label);for(const [v,t] of options){const o=el('option',t);o.value=v;node.append(o);}if(value!==undefined)node.value=value;wrap.append(node);return [wrap,node];}
-function check(label,value=false){const wrap=el('label','', 'check'),node=el('input');node.type='checkbox';node.checked=value;wrap.append(node,document.createTextNode(label));return [wrap,node];}
+function select(label,options,value){const wrap=el('label',label),node=el('select');node.setAttribute('aria-label',label);for(const [v,t] of options){const o=el('option',t);o.value=v;node.append(o);}if(value!==undefined)node.value=value;if(actionBusy){node.disabled=true;node.dataset.busyDisabled='1';}wrap.append(node);return [wrap,node];}
+function check(label,value=false){const wrap=el('label','', 'check'),node=el('input');node.type='checkbox';node.checked=value;if(actionBusy){node.disabled=true;node.dataset.busyDisabled='1';}wrap.append(node,document.createTextNode(label));return [wrap,node];}
 function notify(text,bad=false){const node=shadow.getElementById('notice');if(node){node.textContent=text;node.className=bad?'bad':'';}}
 async function raw(action,payload={}){
  const stamp=epoch;
