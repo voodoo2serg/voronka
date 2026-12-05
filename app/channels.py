@@ -1,6 +1,7 @@
 import os, json, hashlib
 from pathlib import Path
 import httpx
+from app.telegram_http import request as telegram_request
 
 class DeliveryRejected(Exception):
     pass
@@ -63,7 +64,7 @@ def send(connection, chat_id, payload, message_key):
     with httpx.Client(timeout=httpx.Timeout(180, connect=10)) as client:
         if connection.platform == "telegram":
             if kind == "ack":
-                data = result(client.post(f"https://api.telegram.org/bot{token}/answerCallbackQuery",
+                data = result(telegram_request(client.post, f"https://api.telegram.org/bot{token}/answerCallbackQuery",
                     json={"callback_query_id": payload["callback_id"]}), "telegram")
                 return DeliveryReceipt(payload["callback_id"])
             methods = {"text": ("sendMessage", None), "photo": ("sendPhoto", "photo"),
@@ -87,12 +88,12 @@ def send(connection, chat_id, payload, message_key):
                 with path.open("rb") as source:
                     form = {k: json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, bool)) else str(v)
                             for k, v in body.items()}
-                    response = client.post(url, data=form,
+                    response = telegram_request(client.post, url, data=form,
                         files={field: (path.name, source, payload.get("_mime", "application/octet-stream"))})
             else:
                 if field:
                     body[field] = payload.get("_file_id") or payload.get("media")
-                response = client.post(url, json=body)
+                response = telegram_request(client.post, url, json=body)
             data = result(response, "telegram")["result"]
             media = data.get(field) if field else None
             if isinstance(media, list):
