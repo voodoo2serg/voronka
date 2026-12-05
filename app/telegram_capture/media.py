@@ -4,6 +4,7 @@ from pathlib import Path
 import httpx
 from app import media
 from app.channels import credential, result
+from app.telegram_http import request as telegram_request, stream as telegram_stream
 
 MAX_BYTES=20_000_000
 
@@ -17,12 +18,12 @@ def download(connection,item_id,index,attachment):
     path=folder/(str(index)+'.bin');temporary=folder/(str(index)+'.part')
     try:
         with httpx.Client(timeout=httpx.Timeout(30,connect=5),follow_redirects=False) as client:
-            data=result(client.post(f'https://api.telegram.org/bot{token}/getFile',json={'file_id':attachment['file_id']}),'telegram')['result']
+            data=result(telegram_request(client.post,f'https://api.telegram.org/bot{token}/getFile',json={'file_id':attachment['file_id']}),'telegram')['result']
             remote=data.get('file_path','')
             if not re.fullmatch(r'[A-Za-z0-9_./-]{1,250}',remote) or '..' in remote.split('/'):raise ValueError('invalid_file_path')
             if data.get('file_size',0)>MAX_BYTES:raise ValueError('file_too_large')
             size=0
-            with client.stream('GET',f'https://api.telegram.org/file/bot{token}/{remote}') as response:
+            with telegram_stream(client,'GET',f'https://api.telegram.org/file/bot{token}/{remote}') as response:
                 response.raise_for_status()
                 with temporary.open('wb') as out:
                     for chunk in response.iter_bytes(65536):
