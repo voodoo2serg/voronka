@@ -4,9 +4,9 @@ import hashlib,json,re,secrets
 from typing import Literal
 from fastapi import APIRouter,Depends,HTTPException
 from pydantic import Field
-from sqlalchemy import select,func,or_,exists
+from sqlalchemy import select,func,or_,exists,and_
 from app import crm_deps as deps,inbox_service as service
-from app.db import now,Project,Admin,Identity,Connection,Contact,Outbox,Run,Funnel,Version,Entry
+from app.db import now,Project,Admin,Identity,Connection,Contact,Outbox,Run,Funnel,Version,Entry,Event
 from app.crm_models import Person,Profile,Account
 from app.crm_service import project_ids,audit,uid,manager_scope
 from app.inbox_models import WorkTicket,TicketMessage,TicketRead,TicketPreference,TicketConfiguration,TicketCommand
@@ -80,7 +80,9 @@ def board(b:Query,admin=Depends(deps.crm_actor)):
         expr=conditions(db,admin,b);ids=select(WorkTicket.id).where(*expr)
         totals=db.execute(select(func.count(WorkTicket.id),func.count(func.distinct(WorkTicket.person_id))).where(*expr)).one()
         msg_expr=[TicketMessage.ticket_id.in_(ids)]
-        if b.period=='day':msg_expr.append(TicketMessage.occurred_at>=now()-timedelta(hours=24))
+        if b.period=='day':
+            cutoff=now()-timedelta(hours=24)
+            msg_expr.append(or_(TicketMessage.occurred_at>=cutoff,and_(TicketMessage.source_type=='telegram_capture',TicketMessage.payload['received_at'].as_string()>=cutoff.isoformat())))
         messages=db.scalar(select(func.count()).select_from(TicketMessage).where(*msg_expr,TicketMessage.direction.in_(['inbound','outbound'])))
         events=db.scalar(select(func.count()).select_from(TicketMessage).where(*msg_expr,TicketMessage.direction=='system'))
         provisional=db.scalar(select(func.count(func.distinct(WorkTicket.person_id))).join(Person,Person.id==WorkTicket.person_id).where(*expr,Person.lifecycle_stage=='provisional'))
@@ -104,7 +106,10 @@ def detail(tid:str,before:int|None=None,limit:int=50,admin=Depends(deps.crm_acto
         rows=list(db.scalars(q.order_by(TicketMessage.sequence.desc()).limit(limit+1)));more=len(rows)>limit;rows=rows[:limit]
         identities=[]
         # A project-bound ticket never lists connection details from another project.
-        for i,c in db.execute(select(Identity,Connection).join(Connection,Connection.id==Identity.connection_id).where(Identity.contact_id==t.contact_id,Connection.project_id==t.project_id,Connection.active.is_(True))):
+        from app.telegram_capture.models import ProjectBot
+        contacts=select(Contact.id).where(or_(Contact.person_id==t.person_id,Contact.id==t.contact_id))
+        eligible=or_(Connection.project_id==t.project_id,Connection.id.in_(select(ProjectBot.connection_id).where(ProjectBot.project_id==t.project_id)))
+        for i,c in db.execute(select(Identity,Connection).join(Connection,Connection.id==Identity.connection_id).where(Identity.contact_id.in_(contacts),eligible,Connection.active.is_(True))):
             identities.append({'id':i.id,'name':c.name,'platform':c.platform})
         runs=[]
         if identities:
@@ -211,10 +216,17 @@ class Command(deps.Body):
 
 def check_recipient(db,t,identity,purpose,need_inbound=False):
     from app.person_graph import send_allowed
-    if not identity or identity.contact_id!=t.contact_id:raise HTTPException(422,'Получатель не связан с этим обращением')
+    from app.telegram_capture.auth import connection_in_project
+    from app.person_graph import resolve_merged_person
+    contact=db.get(Contact,identity.contact_id) if identity else None
+    person=resolve_merged_person(db,db.get(Person,contact.person_id)) if contact and contact.person_id else None
+    if not identity or identity.contact_id!=t.contact_id and (not person or person.id!=t.person_id):raise HTTPException(422,'Получатель не связан с этим обращением')
     c=db.get(Connection,identity.connection_id)
-    if not c or not c.active or c.project_id!=t.project_id:raise HTTPException(422,'Подключение недоступно в этом проекте')
-    if need_inbound and not db.scalar(select(TicketMessage.id).join(WorkTicket,WorkTicket.id==TicketMessage.ticket_id).where(WorkTicket.person_id==t.person_id,WorkTicket.project_id==t.project_id,WorkTicket.identity_id==identity.id,TicketMessage.direction=='inbound').limit(1)):raise HTTPException(422,'Для сервисного ответа нужен входящий диалог этого подключения')
+    if not c or not c.active or not connection_in_project(db,c,t.project_id):raise HTTPException(422,'Подключение недоступно в этом проекте')
+    if need_inbound:
+        actual=db.scalar(select(Event.id).where(Event.kind=='message.received',Event.connection_id==c.id,Event.contact_id==identity.contact_id).limit(1))
+        historical=db.scalar(select(TicketMessage.id).join(WorkTicket,WorkTicket.id==TicketMessage.ticket_id).where(WorkTicket.person_id==t.person_id,WorkTicket.identity_id==identity.id,TicketMessage.direction=='inbound',TicketMessage.source_type!='telegram_capture').limit(1))
+        if not actual and not historical:raise HTTPException(422,'Для сервисного ответа нужен входящий диалог этого подключения')
     profile=db.scalar(select(Profile).where(Profile.person_id==t.person_id,Profile.project_id==t.project_id))
     if purpose=='marketing' and profile and profile.stopped:raise HTTPException(409,'Рекламные сообщения остановлены для клиента')
     allowed,reason=send_allowed(db,person_id=t.person_id,channel=c.platform,purpose=purpose,connection_id=c.id,missing_policy='deny' if purpose=='marketing' or c.platform=='email' else 'soft_allow')

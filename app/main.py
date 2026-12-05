@@ -569,6 +569,19 @@ async def webhook(cid: str, request: Request):
                 if not value:
                     raise HTTPException(503)
                 return value
+        from app.telegram_capture.dispatch import dispatch as capture_dispatch
+        try:
+            handled = capture_dispatch(db, c, raw)
+            if handled:
+                db.commit()
+                return "ok"
+        except IntegrityError:
+            db.rollback()
+            from app.telegram_capture.models import Receipt as CaptureReceipt
+            delivery = str(raw.get('update_id', ''))
+            if delivery and db.get(CaptureReceipt, cid + ':' + delivery):
+                return "ok"
+            raise HTTPException(503, 'Не удалось сохранить событие. Требуется повтор')
         try:
             msg = normalize(c.platform, raw)
         except (KeyError, TypeError, ValueError):

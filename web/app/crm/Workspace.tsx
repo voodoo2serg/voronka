@@ -14,6 +14,7 @@ import { ActionConstructorSection } from './sections/ActionConstructorSection';
 import { AnalyticsSection } from './sections/AnalyticsSection';
 import { InboxSection } from './sections/InboxSection';
 import ActivityBoard from './sections/ActivityBoard';
+import TelegramCapture from './sections/TelegramCapture';
 import CourseReadiness from './sections/CourseReadiness';
 import BackupSettings from './sections/BackupSettings';
 import PrivacyInbox from './sections/PrivacyInbox';
@@ -1858,7 +1859,8 @@ export default function Workspace() {
                   }}
                 />
               )}
-              {section === 'connections' && (
+              {section === 'connections' && (<>
+                <TelegramCapture api={api} settings/>
                 <ConnectionsVaultSection
                   api={api}
                   pid={pid}
@@ -1867,7 +1869,7 @@ export default function Workspace() {
                   onNotice={setNotice}
                   isOwner={me.role === 'owner'}
                 />
-              )}
+              </>)}
               {section === 'media' && (
                 <MediaLibrarySection
                   api={api}
@@ -2855,3 +2857,4 @@ export default function Workspace() {
     </div>
   );
 }
+
