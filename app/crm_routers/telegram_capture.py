@@ -20,7 +20,7 @@ def item_scope(db,actor):
     allowed=project_ids(db,actor)
     mapped=exists(select(ProjectBot.connection_id).where(ProjectBot.connection_id==Item.connection_id,ProjectBot.project_id.in_(allowed)))
     expr=and_(mapped,or_(Item.project_id.in_(allowed),and_(Item.project_id.is_(None),Item.staff_id==actor.telegram_id)))
-    if manager_scope(actor):expr=and_(expr,or_(Item.staff_id==actor.telegram_id,exists(select(Profile.id).where(Profile.person_id==Item.person_id,Profile.project_id==Item.project_id,Profile.owner_id==actor.telegram_id))))
+    if manager_scope(actor):expr=and_(expr,or_(and_(Item.person_id.is_(None),Item.staff_id==actor.telegram_id),exists(select(Profile.id).where(Profile.person_id==Item.person_id,Profile.project_id==Item.project_id,Profile.owner_id==actor.telegram_id))))
     return expr
 
 

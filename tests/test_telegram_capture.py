@@ -335,3 +335,19 @@ def test_staff_can_reuse_known_client_across_their_own_projects(capture):
     with capture.db() as db:
         assert db.scalar(select(func.count()).select_from(Person))==1
         assert db.scalar(select(func.count()).select_from(Profile).where(Profile.person_id==p['person_id']))==2
+
+
+def test_manager_cannot_read_capture_after_client_reassigned_outside_their_scope(capture):
+    owner_auth=capture.client.headers['Authorization']
+    person=contact(capture,name='Клиент владельца')
+    r=capture.client.post('/api/crm/staff',json={'login':'capture-manager','password':'manager-password-123','role':'manager','project_ids':['p']});assert r.status_code==200
+    token=capture.client.post('/api/crm/login',json={'login':'capture-manager','password':'manager-password-123'}).json()['token'];capture.client.headers['Authorization']='Bearer '+token
+    link_staff(capture,index=20,user=888)
+    deliver(capture,30,'Скрытый клиент',{'type':'hidden_user','sender_user_name':'Автор'},user=888);tick(capture.db)
+    row=get_item(capture)
+    assert capture.client.get(BASE+'/items/'+row.id).status_code==200
+    capture.client.headers['Authorization']=owner_auth
+    assert action(capture,row,person_id=person['person_id']).status_code==200
+    capture.client.headers['Authorization']='Bearer '+token
+    assert capture.client.get(BASE+'/items/'+row.id).status_code==404
+    assert capture.client.get(BASE+'/items?state=all').json()['total']==0

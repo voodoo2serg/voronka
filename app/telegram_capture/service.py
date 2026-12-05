@@ -20,9 +20,9 @@ def get_item(db, actor, item_id, lock=False):
     if actor.role!='owner':
         check(db,actor,row.connection_id,row.project_id)
         if not row.project_id and row.staff_id!=actor.telegram_id: raise HTTPException(404,'Пересылка недоступна')
-        if manager_scope(actor) and row.staff_id!=actor.telegram_id:
-            if not row.person_id or not db.scalar(select(Profile.id).where(Profile.person_id==row.person_id,Profile.project_id==row.project_id,Profile.owner_id==actor.telegram_id)):
-                raise HTTPException(404,'Пересылка недоступна')
+        if manager_scope(actor):
+            assigned=db.scalar(select(Profile.id).where(Profile.person_id==row.person_id,Profile.project_id==row.project_id,Profile.owner_id==actor.telegram_id)) if row.person_id else row.staff_id==actor.telegram_id
+            if not assigned:raise HTTPException(404,'Пересылка недоступна')
     return row
 
 
