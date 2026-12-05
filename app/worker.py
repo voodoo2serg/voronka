@@ -110,6 +110,10 @@ def outgoing():
         if not connection or not connection.active:
             row.status, row.error = "failed", "connection_disabled"
             return True
+        from app.telegram_capture.worker import validate_staff_send
+        if not validate_staff_send(db, row):
+            row.status, row.error = "cancelled", "staff_access_revoked"
+            return True
         from app.inbox_service import validate_board_send
         board_allowed,board_reason=validate_board_send(db,row)
         if not board_allowed:
@@ -228,8 +232,11 @@ def main():
         try:
             cache.setex("worker:heartbeat", 240, str(time.time()))
             sweep()
-            did_work = incoming()
+            from app.telegram_capture.worker import tick as capture_tick, media_tick as capture_media_tick
+            did_work = capture_tick(Session)
+            did_work = incoming() or did_work
             did_work = outgoing() or did_work
+            did_work = capture_media_tick(Session) or did_work
             did_work = timers() or did_work
             did_work = integrations_tick() or did_work
             if time.time()-inbox_poll_at>=10:

@@ -35,6 +35,8 @@ from app.crm_routers.launch_readiness import router as launch_readiness_router
 from app.crm_routers.backup_settings import router as backup_settings_router
 from app.crm_routers.access_admin import router as access_admin_router
 
+from app.crm_routers.telegram_capture import router as telegram_capture_router
+
 def build_router() -> APIRouter:
     router = APIRouter(prefix="/api/crm", tags=["CRM"])
     router.include_router(auth_staff_router)
@@ -50,6 +52,7 @@ def build_router() -> APIRouter:
     router.include_router(diagnostics_router)
     router.include_router(catalog_router)
     router.include_router(inbox_board_router)
+    router.include_router(telegram_capture_router)
     router.include_router(contacts_router)
     router.include_router(commerce_router)
     router.include_router(campaigns_router)

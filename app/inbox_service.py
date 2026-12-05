@@ -64,10 +64,11 @@ def on_outbox(db,row,ticket_id=None):
     if not identity:return
     p=identity_person(db,identity);c=db.get(Connection,identity.connection_id)
     forced=db.get(WorkTicket,ticket_id or (row.payload or {}).get('_inbox_ticket_id')) if ticket_id or (row.payload or {}).get('_inbox_ticket_id') else None
-    if forced and (forced.person_id!=p.id or forced.project_id!=c.project_id):raise HTTPException(409,'Диалог не соответствует получателю')
+    from app.telegram_capture.auth import connection_in_project
+    if forced and (forced.person_id!=p.id or not connection_in_project(db,c,forced.project_id)):raise HTTPException(409,'Диалог не соответствует получателю')
     topic='identity:'+identity.id+(':run:'+row.run_id if row.run_id else '')
     text=str((row.payload or {}).get('text') or (row.payload or {}).get('caption') or 'Вложение / интерактивное сообщение')
-    ticket=append(db,person_id=p.id,project_id=c.project_id,category='communication',topic=topic,subject='Переписка · '+(identity.name or c.platform),source_key='outbox:'+row.id,source_type='outbox',source_id=row.id,direction='outbound',channel=c.platform,body=text,at=row.created_at,contact_id=identity.contact_id,identity_id=identity.id,delivery=row.status or 'pending',ticket=forced,payload={k:row.payload[k] for k in ('asset_id','type','choices') if k in row.payload})
+    ticket=append(db,person_id=p.id,project_id=forced.project_id if forced else c.project_id,category='communication',topic=topic,subject='Переписка · '+(identity.name or c.platform),source_key='outbox:'+row.id,source_type='outbox',source_id=row.id,direction='outbound',channel=c.platform,body=text,at=row.created_at,contact_id=identity.contact_id,identity_id=identity.id,delivery=row.status or 'pending',ticket=forced,payload={k:row.payload[k] for k in ('asset_id','type','choices') if k in row.payload})
     if row.status in ('failed','unknown'):
         append(db,person_id=p.id,project_id=c.project_id,category='technical',topic='delivery:'+row.id,subject='Ошибка доставки' if row.status=='failed' else 'Неизвестен результат отправки',source_key='delivery:'+row.id+':'+row.status,source_type='outbox_status',source_id=row.id,direction='system',channel=c.platform,body='Статус: '+row.status+'. Причина: '+str(row.error or 'Нужна сверка с провайдером'),at=row.updated_at,contact_id=identity.contact_id,identity_id=identity.id,payload={'related_ticket_id':ticket.id})
     return ticket

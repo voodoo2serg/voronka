@@ -275,6 +275,9 @@ def test_migration_0004_matches_models_and_downgrades(crm):
         'crm_catalog_revisions', 'crm_catalog_publications', 'crm_catalog_actions',
         'crm_inbox_tickets', 'crm_inbox_comments', 'crm_inbox_events',
         'crm_backup_plans', 'crm_backup_runs',
+        # Telegram forwarding (0022), covered by its own round-trip test.
+        'crm_capture_bots','crm_capture_project_bots','crm_capture_bindings','crm_capture_link_challenges',
+        'crm_capture_batches','crm_capture_items','crm_capture_receipts','crm_capture_commands',
     }
     later_columns={
         'crm_campaigns': {'asset_id'},
