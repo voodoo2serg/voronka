@@ -19,21 +19,16 @@ def test_owner_invites_then_reviews_new_consent_without_sending(case,width,heigh
         browser=p.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_EXECUTABLE_PATH') or None)
         page=browser.new_page(viewport={'width':width,'height':height});errors=[]
         page.on('pageerror',lambda e:errors.append(str(e)));serve_app(page,case.crm)
-        for label in ('Команда','Резервные копии','Персональные данные'):
-            if width==390:page.get_by_role('button',name='Открыть меню',exact=True).click()
-            sidebar=page.locator('#crm-navigation')
-            target=sidebar.get_by_role('button',name=label,exact=True)
+        if width==390:page.get_by_role('button',name='Открыть меню',exact=True).click()
+        page.locator('#crm-navigation').get_by_role('button',name='Настройки',exact=True).click()
+        for label in ('Пользователи и права','Резервные копии','Запросы по данным'):
+            target=page.get_by_role('navigation',name='Подразделы').get_by_role('button',name=label,exact=True)
             target.scroll_into_view_if_needed()
             assert target.evaluate('''el=>{
-                const sidebar=el.closest('.sidebar'),nav=el.closest('nav');
-                const n=nav.getBoundingClientRect(),r=el.getBoundingClientRect();
-                const f=sidebar.querySelector('.sidebar-bottom').getBoundingClientRect();
-                const c=sidebar.querySelector('.work-today').getBoundingClientRect();
-                return n.height>0 && n.top>=c.bottom-1 && n.bottom<=f.top+1
-                    && r.top>=n.top-1 && r.bottom<=n.bottom+1
-                    && r.top>=0 && r.bottom<=innerHeight
+                const r=el.getBoundingClientRect();
+                return r.width>0 && r.height>0 && r.top>=0 && r.bottom<=innerHeight
                     && document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===el;
-            }'''),f'{label} must be inside the scrollable navigation and receive pointer hits at {width}x{height}'
+            }'''),f'{label} must remain reachable through Settings and receive pointer hits at {width}x{height}'
             target.click()
             expect(page.get_by_role('heading',name=label,level=1,exact=True)).to_be_visible()
         expect(page.get_by_role('heading',name='Запросы по персональным данным',level=2)).to_be_visible()
