@@ -251,7 +251,15 @@ def command(tid:str,b:Command,admin=Depends(deps.crm_actor)):
             return prior.result
         result={'ok':True}
         if b.kind in ('reply','note') and not b.text.strip():raise HTTPException(422,'Введите текст')
-        if b.kind=='reply':
+        if b.kind=='reply' and t.topic.startswith('cabinet:'):
+            if t.category!='communication' or b.purpose!='service':raise HTTPException(422,'В кабинете доступен ответ на обращение')
+            actual=db.scalar(select(TicketMessage.id).where(TicketMessage.ticket_id==t.id,TicketMessage.source_type=='learner_cabinet',TicketMessage.direction=='inbound',TicketMessage.channel=='web').limit(1))
+            if not actual:raise HTTPException(422,'Не найдено обращение из кабинета')
+            service.append(db,person_id=t.person_id,project_id=t.project_id,category=t.category,topic=t.topic,subject=t.subject,source_key='cabinet-reply:'+tid+':'+b.request_key,source_type='staff_cabinet',source_id=str(admin.telegram_id),direction='outbound',channel='web',body=b.text,ticket=t)
+            from app.person_graph import record_interaction
+            record_interaction(db,person_id=t.person_id,kind='message.sent',direction='outbound',channel='web',project_id=t.project_id,source_service='solo_pr_cabinet',external_event_key='reply:'+tid+':'+b.request_key,payload={'text':b.text,'ticket_id':tid})
+            result={'ok':True,'status':'available','note':'Ответ доступен в кабинете слушателя'}
+        elif b.kind=='reply':
             if t.category!='communication':raise HTTPException(422,'Сначала создайте связанное обращение для переписки')
             identity=db.scalar(select(Identity).where(Identity.id==b.identity_id).with_for_update());c=check_recipient(db,t,identity,b.purpose,need_inbound=b.purpose=='service')
             paused=pause_automation(db,identity)

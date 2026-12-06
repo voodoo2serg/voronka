@@ -1,5 +1,6 @@
 """CRM HTTP routers: auth/staff, contacts, commerce, campaigns, outreach, integrations, portal, m2m."""
 from fastapi import APIRouter
+from app.crm_routers.learner_cabinet import router as learner_cabinet_router
 
 from app.crm_routers.auth_staff import router as auth_staff_router
 from app.crm_routers.oidc_staff import router as oidc_staff_router
@@ -58,6 +59,7 @@ def build_router() -> APIRouter:
     router.include_router(campaigns_router)
     router.include_router(outreach_router)
     router.include_router(integrations_router)
+    router.include_router(learner_cabinet_router)
     router.include_router(reconcile_router)
     router.include_router(connections_hub_router)
     router.include_router(ai_config_router)
