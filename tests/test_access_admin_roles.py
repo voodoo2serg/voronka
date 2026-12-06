@@ -16,6 +16,44 @@ SUBJECT = "22222222-2222-4222-8222-222222222222"
 SECRET = "access-" + "x" * 40
 
 
+def test_platform_revocation_can_be_restored_but_old_native_disable_cannot(access,crm,monkeypatch):
+    from contextlib import nullcontext
+    from app import platform_revision
+    monkeypatch.setattr(platform_revision,'revision_guard',lambda *a,**kw:nullcontext())
+    assert access(role='owner',assignmentRevision=1).status_code==200
+    assert access(role='none',assignmentRevision=2).status_code==200
+    assert access(role='owner',assignmentRevision=3).status_code==200
+    # A legacy/native disable is not evidence that the R1 dispatcher owns restoration.
+    assert access(role='none').status_code==200
+    response=access(role='owner',assignmentRevision=4)
+    assert response.status_code==409 and response.json()['detail']=='native_staff_disabled'
+
+
+def test_global_scope_filters_legacy_memberships_without_persisting_role_downgrade(access,crm,monkeypatch):
+    from app import auth,platform_policy
+    from app.db import Project
+    from fastapi import HTTPException
+    assert access(role='owner').status_code==200
+    with crm.db.begin() as db:
+        link=db.scalar(select(OidcLink).where(OidcLink.subject==SUBJECT));aid=db.get(Account,link.account_id).admin_id
+        db.add(Project(id='foreign-platform-project',name='Foreign project'))
+        db.flush();db.add(Membership(id=str(uuid.uuid4()),admin_id=aid,project_id='foreign-platform-project'))
+    monkeypatch.setattr(auth,'cache',crm.cache)
+    monkeypatch.setenv('PLATFORM_ACCESS_MODE','enforce')
+    monkeypatch.setattr(platform_policy,'read_policy',lambda *a,**kw:{'role':'admin','projects':['p']})
+    token=auth.issue_session(aid)
+    response=crm.client.get('/api/crm/me',headers={'authorization':'Bearer '+token})
+    assert response.status_code==200,response.text
+    assert response.json()['role']=='editor'
+    assert {p['id'] for p in response.json()['projects']}=={'p'}
+    with crm.db() as db:
+        assert db.get(Admin,aid).role=='owner'
+        assert db.scalar(select(Membership).where(Membership.admin_id==aid,Membership.project_id=='foreign-platform-project'))
+    def denied(*a,**kw):raise HTTPException(403,'service_disabled')
+    monkeypatch.setattr(platform_policy,'read_policy',denied)
+    assert crm.client.get('/api/crm/me',headers={'authorization':'Bearer '+token}).status_code==403
+
+
 @pytest.fixture
 def access(crm, monkeypatch):
     import redis

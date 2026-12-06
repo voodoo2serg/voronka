@@ -57,6 +57,7 @@ async def verified_command(request: Request) -> dict:
         "courseId",
         "projects",
         "requestId",
+        "assignmentRevision",
     }:
         raise HTTPException(422, "Неизвестные параметры")
     if (

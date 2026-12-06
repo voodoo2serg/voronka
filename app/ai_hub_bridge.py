@@ -110,6 +110,8 @@ def browser_access(request, scope_id, actor, credential, scopes, mutation=True):
 def headers(key, host, actor, workspace, scope_id, capabilities, method, path, raw):
     principal = {"actor": actor, "workspace": workspace, "scope": scope_id,
                  "audience": "solo-ai-hub", "data_class": data_class(scope_id,workspace), "caps": sorted(capabilities)}
+    if isinstance(actor, BoundActor):
+        principal['identity'] = {'issuer': actor.issuer, 'subject': actor.subject}
     packed = base64.urlsafe_b64encode(json.dumps(principal, sort_keys=True, separators=(",", ":")).encode()).decode().rstrip("=")
     stamp = str(int(time.time()))
     nonce = str(uuid.uuid4())
@@ -197,10 +199,18 @@ async def file_proxy(request, scope_id, fid, host, actor, credential, scopes, ca
     return response
 
 
+class BoundActor(str):
+    def __new__(cls, value, issuer, subject):
+        obj = super().__new__(cls, value)
+        obj.issuer, obj.subject = issuer, subject
+        return obj
+
+
 def actor_id(host, native, issuer=None, subject=None):
     expected = os.getenv("AI_HUB_IDENTITY_ISSUER", "")
     text = "oidc\0" + issuer + "\0" + subject if expected and issuer == expected and subject else host + "\0" + str(native)
-    return hashlib.sha256(text.encode()).hexdigest()
+    value = hashlib.sha256(text.encode()).hexdigest()
+    return BoundActor(value, issuer, subject) if expected and issuer == expected and subject else value
 
 
 def admin_html(base, home):
