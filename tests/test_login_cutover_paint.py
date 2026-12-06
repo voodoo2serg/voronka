@@ -94,7 +94,8 @@ def test_crm_empty_state_not_project_wall():
     assert "data-crm-home=\"projects-board\"" in board or "data-crm-home='projects-board'" in board
     assert "Ближайшие задачи" in board
     assert "project-pick" in src
-    assert "section !== 'home'" in src
+    assert "workspaceGroups" in src
+    assert "WorkspaceSummary" in src
     assert "writeHash('#home')" in src
     assert "Запустить цепочку" in src
     assert "goToday" in src

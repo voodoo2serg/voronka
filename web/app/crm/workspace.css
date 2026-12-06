@@ -1,0 +1,31 @@
+.workspace{--ws-bg:#fdf5e6;--ws-panel:#fff;--ws-ink:#293d49;--ws-muted:#4b5d6c;--ws-line:#d8d8d0;--ws-accent:#934733;background:var(--ws-bg);color:var(--ws-ink);min-height:100vh}
+.workspace[data-theme=white]{--ws-bg:#f7f8f8;--ws-panel:#fff}
+.workspace[data-theme=night]{--ws-bg:#17242d;--ws-panel:#22343f;--ws-ink:#f0f3f2;--ws-muted:#bdcbd4;--ws-line:#48606d;--ws-accent:#f0b5a5;color-scheme:dark}
+.workspace .main-area,.workspace .content{background:var(--ws-bg);min-width:0}
+.workspace .sidebar,.workspace .panel,.workspace .topbar,.workspace .modal,.workspace .drawer{background:var(--ws-panel);color:var(--ws-ink);border-color:var(--ws-line)}
+.workspace h1,.workspace h2,.workspace h3,.workspace label,.workspace th,.workspace td,.workspace .nav{color:var(--ws-ink)}
+.workspace .muted,.workspace .fine,.workspace .eyebrow,.workspace small{color:var(--ws-muted)}
+.workspace input,.workspace select,.workspace textarea,.workspace button:not(.primary):not(.nav.active){background:var(--ws-panel);color:var(--ws-ink);border-color:var(--ws-line)}
+.workspace a,.workspace .link{color:var(--ws-accent)}
+.workspace .nav.active,.workspace .primary{background:#934733;color:#fff}
+.workspace button:focus-visible,.workspace a:focus-visible,.workspace input:focus-visible,.workspace select:focus-visible,.workspace textarea:focus-visible{outline:3px solid #daa520;outline-offset:3px}
+.workspace-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:20px}
+.workspace-summary button{min-width:0;text-align:left;border:1px solid var(--ws-line);border-radius:12px;padding:13px 15px;display:grid;gap:3px}
+.workspace-summary strong{font-size:24px;color:var(--ws-accent)}
+.workspace-summary span{font-size:13px;overflow-wrap:anywhere}
+.workspace-subnav{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 22px}
+.workspace-subnav button{padding:9px 13px;border:1px solid var(--ws-line);border-radius:9px;min-height:44px}
+.workspace-subnav button[aria-current=page]{border-color:var(--ws-accent);box-shadow:inset 0 -3px var(--ws-accent)}
+.workspace-settings{max-width:760px}.workspace-settings>label{display:flex;gap:10px;justify-content:space-between;align-items:center;margin:20px 0}.workspace-settings select{min-width:190px;max-width:100%}.workspace-settings-links{display:flex;flex-wrap:wrap;gap:15px;margin-top:25px}
+.workspace-filters{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin-bottom:18px}.workspace-filters label{display:grid;gap:4px;max-width:100%}.workspace-filters input,.workspace-filters select{max-width:100%;min-height:44px}
+.workspace .table-wrap{overflow:auto;max-width:100%}.workspace .project-actions{display:flex;flex-wrap:wrap;gap:10px}.workspace .project-actions button{min-height:44px;padding:10px 15px;border:1px solid var(--ws-line);border-radius:8px}
+.workspace .legacy-services{padding:12px 0}.workspace .legacy-services summary{cursor:pointer;min-height:44px;display:flex;align-items:center}.workspace .legacy-services .portal-chrome{display:grid;gap:8px}
+.workspace .staff-chrome__strip{display:none}.workspace .work-today-secondary{display:none}
+@media(min-width:1280px){.workspace[data-assistant=pinned] .main-area{padding-right:430px}}
+@media(max-width:700px){.workspace-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.workspace-settings>label{align-items:flex-start;flex-direction:column}.workspace-settings>label.row{flex-direction:row}.workspace-settings select{width:100%}.workspace .content{padding:18px 12px}.workspace .topbar{flex-wrap:wrap}.workspace .staff-chrome__actions{min-width:0;max-width:100%;flex-wrap:wrap}.workspace .staff-chrome__platform{flex-wrap:wrap}.workspace .workspace-filters input{width:100%}}
+
+.workspace-filters label.row{display:flex;align-items:center;gap:8px;align-self:center}.workspace-filters label.row input[type=checkbox]{width:18px;height:18px;min-height:18px}
+.workspace-summary button{white-space:normal}.workspace-summary button>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.workspace[data-theme=night] th,.workspace[data-theme=night] .notice{background:#2c414e;color:#f0f3f2}
+.workspace[data-theme=night] .staff-chrome__product,.workspace[data-theme=night] .staff-chrome__meta{color:#f0f3f2!important}
+.workspace-settings>label.row{justify-content:flex-start;gap:10px}

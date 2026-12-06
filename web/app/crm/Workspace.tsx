@@ -1,6 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import {workspaceGroups,workspaceGroup,workspaceSectionLabels,staffSectionAllowed,workspaceLocation} from './workspace-navigation';
+import {WorkspaceSummary} from './components/WorkspaceSummary';
+import {WorkspaceSettings} from './sections/WorkspaceSettings';
+import {WorkspacePeople} from './sections/WorkspacePeople';
+import './workspace.css';
 import { createCrmApi } from './api';
 import { FormModal } from './components/FormModal';
 import { HistoryTimeline } from './components/HistoryTimeline';
@@ -33,7 +38,7 @@ import type { FormConfig, Row } from './types';
 import { date, money, names, toMinor } from './utils';
 
 export default function Workspace() {
-  const loadVersion = useRef(0);
+  const loadVersion = useRef(0),drawerVersion=useRef(0);
   const [token, setToken] = useState('');
   const [ready, setReady] = useState(false);
   const [sessionChecked, setSessionChecked] = useState(false);
@@ -43,6 +48,10 @@ export default function Workspace() {
   useEffect(() => {
     window.dispatchEvent(new Event("solo-copilot-auth-changed"));
   }, [me?.id]);
+  const incomingRoute=useRef<boolean|null>(null);
+  const [wsPrefs,setWsPrefs]=useState<Row>({theme:'cream',dashboard:true,assistant:'overlay',project_id:'',section:'home'});
+  const wsValue=useRef<Row>({theme:'cream',dashboard:true,assistant:'overlay',project_id:'',section:'home'}),wsRevision=useRef(0),wsQueue=useRef(Promise.resolve()),wsEpoch=useRef(0);
+  const [wsReady,setWsReady]=useState(false),[wsSaving,setWsSaving]=useState(false),[wsError,setWsError]=useState('');
   const [pid, setPid] = useState('');
   const [section, setSection] = useState('home');
   const [overview, setOverview] = useState<Row>({});
@@ -69,6 +78,7 @@ export default function Workspace() {
   const [staff, setStaff] = useState<Row[]>([]);
   const [query, setQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState('');
+  const [importBatchFilter,setImportBatchFilter]=useState(''),[importBatches,setImportBatches]=useState<Row[]>([]);
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
   const [detail, setDetail] = useState<Row | null>(null);
@@ -116,7 +126,28 @@ export default function Workspace() {
     },
   );
 
+  async function reloadWorkspacePrefs(){
+    const epoch=wsEpoch.current;
+    try{const r=await api('/workspace/preferences');if(epoch!==wsEpoch.current)return;wsRevision.current=r.revision;wsValue.current=r.value;setWsPrefs(r.value);setWsReady(true);setWsError('');if(incomingRoute.current===false){if(r.value.project_id)setPid(r.value.project_id);if(r.value.section in workspaceSectionLabels){setSection(r.value.section);writeHash(sectionHash(r.value.section),r.value.project_id);}}}
+    catch(e){if(epoch===wsEpoch.current){setWsReady(false);setWsError(e instanceof Error?e.message:'Не удалось загрузить настройки');}}
+  }
+  function saveWorkspacePrefs(patch:Row){
+    if(!wsReady)return;
+    const epoch=wsEpoch.current;setWsSaving(true);
+    wsQueue.current=wsQueue.current.then(async()=>{
+      if(epoch!==wsEpoch.current)return;
+      const value={...wsValue.current,...patch};
+      try{const r=await api('/workspace/preferences','PUT',{...value,revision:wsRevision.current});if(epoch!==wsEpoch.current)return;wsRevision.current=r.revision;wsValue.current=r.value;setWsPrefs(r.value);setWsError('');}
+      catch(e){if(epoch===wsEpoch.current){setWsReady(false);setWsError(e instanceof Error?e.message:'Не удалось сохранить настройки');}}
+    }).finally(()=>{if(epoch===wsEpoch.current)setWsSaving(false);});
+  }
+  useEffect(()=>{wsEpoch.current++;setWsReady(false);if(me)void reloadWorkspacePrefs();},[me?.id]);
+  useEffect(()=>{const close=()=>saveWorkspacePrefs({assistant:'overlay'});window.addEventListener('solo-workspace-assistant-close',close);return()=>window.removeEventListener('solo-workspace-assistant-close',close);},[wsReady]);
+  useEffect(()=>{if(!wsReady)return;const layout={assistant:wsPrefs.assistant,theme:wsPrefs.theme,project_id:pid};(window as any).soloWorkspaceLayout=layout;window.dispatchEvent(new CustomEvent('solo-workspace-layout',{detail:layout}));},[wsReady,wsPrefs.assistant,wsPrefs.theme,pid]);
+  useEffect(()=>{if(!wsReady||!me)return;const timer=setTimeout(()=>{if(wsValue.current.project_id!==pid||wsValue.current.section!==section)saveWorkspacePrefs({project_id:pid,section});},900);return()=>clearTimeout(timer);},[pid,section,wsReady]);
+
   useEffect(() => {
+    if(incomingRoute.current===null)incomingRoute.current=!!(window.location.search||window.location.hash);
     // Migrate legacy sessionStorage tokens once; prefer HttpOnly cookie thereafter.
     const legacy = sessionStorage.getItem('crm-token') || '';
     if (legacy) sessionStorage.removeItem('crm-token');
@@ -151,6 +182,7 @@ export default function Workspace() {
       limit: String(pageSize),
     });
     if (source) contactQs.set('source', source);
+    if(importBatchFilter)contactQs.set('import_batch',importBatchFilter);
     if (branchFilter) contactQs.set('branch_id', branchFilter);
     const [o, c, d, pr, t, ord, ca, pc, st, ib, hub, assets, ai, portalsRes, pay, mail, matrix, dash, br] =
       await Promise.all([
@@ -217,9 +249,9 @@ export default function Workspace() {
     return `#${id}`;
   }
 
-  function writeHash(hash: string) {
+  function writeHash(hash: string, projectOverride?:string) {
     if (typeof window === 'undefined') return;
-    const next = window.location.pathname + window.location.search + hash;
+    const next = window.location.pathname + workspaceLocation(projectOverride===undefined?pid:projectOverride,section,window.location.search,hash);
     if (window.location.pathname + window.location.search + window.location.hash === next) return;
     window.history.replaceState({}, '', next);
   }
@@ -234,11 +266,12 @@ export default function Workspace() {
     const chain = (q.get('chain') || '').trim();
     const assetId = (q.get('asset_id') || '').trim();
     const contentKind = (q.get('content_kind') || '').trim();
+    if(project&&!(me?.projects||[]).some((p:Row)=>p.id===project)){setError('Проект недоступен');return;}
     if (project) setPid(project);
     if (sectionParam === 'chains' || sectionParam === 'today' || node || assetId) {
       setSection('chains');
-      writeHash('#today');
-    } else if (sectionParam && sections.some(([sid]) => sid === sectionParam)) {
+      writeHash('#today',project||pid);
+    } else if (sectionParam && (sectionParam in workspaceSectionLabels)) {
       setSection(sectionParam);
     }
     if (node) setCtorFocusNodeId(node);
@@ -264,7 +297,7 @@ export default function Workspace() {
         const chain = (q.get('chain') || '').trim();
         const assetId = (q.get('asset_id') || '').trim();
         const contentKind = (q.get('content_kind') || '').trim();
-        if (project) setPid(project);
+        if(project&&(me?.projects||[]).some((p:Row)=>p.id===project))setPid(project);
         if (node) setCtorFocusNodeId(node);
         if (chain) setCtorFocusChainId(chain);
         if (assetId) setCtorPendingAssetId(assetId);
@@ -279,28 +312,23 @@ export default function Workspace() {
     else if (base === '#help' || hash.startsWith('#help')) setHelpOpen(true);
     else if (base.startsWith('#')) {
       const id = base.slice(1);
-      if (sections.some(([sid]) => sid === id)) setSection(id);
+      if (id in workspaceSectionLabels) setSection(id);
     }
     if (hash === '#help' || hash.startsWith('#help')) setHelpOpen(true);
     const personMatch = hash.match(/person=([0-9a-fA-F-]{8,})/);
     if (personMatch) {
-      void api('/contacts/' + personMatch[1])
-        .then((row: Row) => setDetail(row))
-        .catch(() => undefined);
+      void showContact(personMatch[1]).catch(()=>undefined);
     }
   }
 
   function goSection(id: string) {
     setMobileMenuOpen(false);
     setSection(id);
-    setDetail(null);
+    drawerVersion.current++;setDetail(null);
     setError('');
-    // CRM-R6: «Проекты» = home board face — leave project filter empty on the board.
-    if (id === 'home') {
-      setPid('');
-      setWorkToday(null);
-    }
-    writeHash(sectionHash(id));
+    // Project selection changes only through an explicit project choice.
+    const q=new URLSearchParams(window.location.search);for(const k of ['node','asset_id','content_kind','chain','section'])q.delete(k);window.history.replaceState({},'',window.location.pathname+(q.size?'?'+q:'')+window.location.hash);
+    writeHash(sectionHash(id));if(id==='activity'&&section==='activity')window.dispatchEvent(new HashChangeEvent('hashchange'));
   }
 
   useEffect(() => {
@@ -390,6 +418,7 @@ export default function Workspace() {
 
   useEffect(() => {
     if (!me) return;
+    loadVersion.current++;drawerVersion.current++;setDashboard(null);setOverview({});setMediaAssets([]);setProducts([]);setCampaigns([]);
     setDetail(null);
     setSelected([]);
     setPreview(null);
@@ -418,8 +447,9 @@ export default function Workspace() {
     return () => {
       cancelled = true;
     };
-  }, [pid, me, offset, sourceFilter, pageSize, branchFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pid, me, offset, sourceFilter, importBatchFilter, pageSize, branchFilter]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(()=>{setImportBatchFilter('');setImportBatches([]);if(!me||!pid)return;let active=true;void api('/workspace/imports?project_id='+encodeURIComponent(pid)).then(r=>{if(active)setImportBatches(r.items||[]);}).catch(()=>undefined);return()=>{active=false;};},[pid,me?.id]);
   function openCreateProject() {
     setForm({
       title: 'Новый проект',
@@ -434,7 +464,7 @@ export default function Workspace() {
         setMe(m);
         setPid(p.id);
         setSection('overview');
-        writeHash('#overview');
+        writeHash('#overview',p.id);
         await loadHomeBoard().catch(() => undefined);
       },
     });
@@ -445,7 +475,7 @@ export default function Workspace() {
     setDealOffset(0);
     setPid(id);
     setSection('overview');
-    writeHash('#overview');
+    writeHash('#overview',id);
   }
 
   /** B-01 / CART-01: «Запустить цепочку» / #today → full-page Action Constructor (project pick if none). */
@@ -474,7 +504,7 @@ export default function Workspace() {
   }
 
   async function showContact(id: string) {
-    setDetail(await api('/contacts/' + id));
+    const drawer=++drawerVersion.current,scope=loadVersion.current;const result=await api('/contacts/'+id);if(drawer===drawerVersion.current&&scope===loadVersion.current)setDetail(result);
   }
   const clients = names(contacts);
   const productOptions = names(products.filter((p) => p.active));
@@ -856,16 +886,42 @@ export default function Workspace() {
     );
 
   return (
-    <div className="workspace">
+    <div className="workspace" data-theme={wsPrefs.theme} data-assistant={wsPrefs.assistant}>
       <aside id="crm-navigation" className={mobileMenuOpen ? "sidebar mobile-open" : "sidebar"}>
         <button type="button" className="sidebar-menu-close" aria-controls="crm-navigation" aria-expanded={mobileMenuOpen} onClick={()=>setMobileMenuOpen(false)}>Закрыть меню</button>
         <div className="wordmark">
           <span className="brandmark small">С</span>
           <div>
-            Соло-PR<small>Клиенты и продажи</small>
+            Соло-PR<small>Рабочее место</small>
           </div>
         </div>
-        {portalLinks.length > 0 && (
+        <label className="project-label">
+          ПРОЕКТ
+          <select
+            aria-label="Проект"
+            value={pid}
+            onChange={(e) => {
+              setOffset(0);
+              setDealOffset(0);
+              const next = e.target.value;
+              setPid(next);
+              const target=next&&section==='home'?'overview':section;setSection(target);writeHash(sectionHash(target),next);
+            }}
+          >
+            <option value="">Все доступные проекты</option>
+            {me.projects.map((p: Row) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+                
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="work-today" onClick={goToday}>
+          Запустить цепочку
+        </button>
+        <nav aria-label="Основные разделы">{workspaceGroups.map(g=><button type="button" key={g.id} className={workspaceGroup(section).id===g.id?'nav active':'nav'} onClick={()=>goSection(g.start)}><span className="nav-icon"><Icon name={g.start}/></span>{g.label}</button>)}</nav>
+        <div className="sidebar-bottom"><details className="legacy-services"><summary>Другие сервисы</summary>        {portalLinks.length > 0 && (
           <div className="portal-chrome" aria-label="Порталы">
             {portalLinks.map((link: Row) => (
               <a
@@ -880,65 +936,12 @@ export default function Workspace() {
             ))}
           </div>
         )}
-        <label className="project-label">
-          ПРОЕКТ
-          <select
-            aria-label="Проект"
-            value={pid}
-            onChange={(e) => {
-              setOffset(0);
-              setDealOffset(0);
-              const next = e.target.value;
-              setPid(next);
-              if (next) {
-                setSection('overview');
-                writeHash('#overview');
-              } else {
-                goSection('home');
-              }
-            }}
-          >
-            <option value="">Все проекты (доска)</option>
-            {me.projects.map((p: Row) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-                {p.is_system ? ' · система' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="button" className="work-today" onClick={goToday}>
-          Запустить цепочку
-        </button>
-        <nav aria-label="Разделы Клиенты и продажи">
-          {sections.map(([id, label]) => {
-            if (['payments','settings','backups','privacy'].includes(id) && me.role!=='owner') return null;
-            const secondary = ['campaigns', 'analytics', 'imports', 'settings'].includes(id);
-            return (
-              <button
-                key={id}
-                className={`${section === id ? 'nav active' : 'nav'}${secondary ? ' nav-secondary' : ''}`}
-                onClick={() => goSection(id)}
-              >
-                <span className="nav-icon">
-                  <Icon name={id} />
-                </span>
-                {label}
-                {id === 'contacts' && <small>{total}</small>}
-                {id === 'inbox' && <small>{inbox.length}</small>}
-                {id === 'tasks' && <small>{tasks.filter((t) => t.state === 'open').length || ''}</small>}
-              </button>
-            );
-          })}
-        </nav>
-        <div className="sidebar-bottom">
-          <a href={voronkaOpsHref({ section: 'bots' })} target="_blank" rel="noreferrer">
-            Боты / Ops ↗
-          </a>
+</details>
+
           <div className="user">
             <span className="avatar">{me.role === 'owner' ? 'С' : 'М'}</span>
             <div>
-              {me.role === 'owner' ? 'Владелец' : me.role === 'editor' ? 'Партнёр' : 'Менеджер'}
+              {me.name||'Пользователь системы'}
               <small>Личный аккаунт</small>
             </div>
             <button
@@ -963,17 +966,17 @@ export default function Workspace() {
           <div className="staff-chrome__brand">
             <span className="staff-chrome__mark" aria-hidden="true" />
             <div>
-              <p className="staff-chrome__product">Клиенты и продажи</p>
+              <p className="staff-chrome__product">Рабочее место</p>
               <p className="staff-chrome__meta">
-                {sections.find((s) => s[0] === section)?.[1] || 'Обзор'}
+                {workspaceGroup(section).label}
                 {' · '}
-                {me.role === 'owner' ? 'Владелец' : me.role === 'editor' ? 'Партнёр' : 'Менеджер'}
+                {me.name||'Пользователь системы'}
               </p>
             </div>
           </div>
           <div className="staff-chrome__actions" role="toolbar" aria-label="Действия">
             <div className="staff-chrome__platform" role="group" aria-label="Платформа">
-              <a href={'/crm/help/course-launch/#'+(({products:'products',payments:'payments',connections:'payments',campaigns:'links',activity:'monitor'} as Record<string,string>)[section]||'prepare')} target="_blank" rel="noreferrer" aria-label="Пошаговая помощь организатору">Курс: инструкция ↗</a>
+              <a href="https://cms.solo-pr.ru/help/workbook" target="_blank" rel="noreferrer" aria-label="Справка по рабочим процессам">Справка ↗</a>
               <SignalLauncher role={typeof me?.role === 'string' ? me.role : undefined} />
               <button
                 type="button"
@@ -1005,29 +1008,20 @@ export default function Workspace() {
               {busy ? 'Обновление…' : 'Обновить'}
             </button>
           </div>
-          <nav className="staff-chrome__strip" data-visible="true" aria-label="Быстрые ссылки">
-            <button type="button" className="linkish" onClick={goToday}>
-              Запустить цепочку
-            </button>
-            {/* History lives in the contact drawer (z-40). Hide strip link while drawer open so chrome
-                need not sit above the drawer (that blocked «Закрыть карточку»). */}
-            {!detail?.id && (
-              <button type="button" className="linkish" onClick={() => goSection('contacts')}>
-                История
-              </button>
-            )}
-          </nav>
+
         </header>
         <main className="content">
+          {wsPrefs.dashboard&&<WorkspaceSummary api={api} pid={pid} onNavigate={(target,filter)=>{goSection(target);if(filter){const q=new URLSearchParams({project:pid,period:filter==='reply'?'all':'day'});if(filter==='reply')q.set('state','reply');writeHash('#activity?'+q.toString());window.dispatchEvent(new HashChangeEvent('hashchange'));}}}/>}
+          <nav className="workspace-subnav" aria-label="Подразделы">{workspaceGroup(section).sections.filter(id=>staffSectionAllowed(id,me.role)).map(id=><button type="button" key={id} aria-current={section===id?'page':undefined} onClick={()=>goSection(id)}>{workspaceSectionLabels[id]}</button>)}</nav>
           <div className="page-heading">
             <div>
-              <p className="eyebrow">Соло-PR · Клиенты и продажи</p>
-              <h1>{sections.find((s) => s[0] === section)?.[1]}</h1>
-              <p className="muted">{sectionHints[section]}</p>
+              <p className="eyebrow">{me.projects.find((p:Row)=>p.id===pid)?.name||'Все доступные проекты'}</p>
+              <h1>{workspaceSectionLabels[section]||'Проекты'}</h1>
+
             </div>
             {section === 'contacts' && (
-              <button className="primary" disabled={!pid} onClick={() => contactForm()}>
-                + Новый клиент
+              <button className="primary" onClick={() => {if(!pid){setNotice('Выберите проект, в который хотите добавить человека');document.querySelector<HTMLSelectElement>('select[aria-label="Проект"]')?.focus();return;}contactForm();}}>
+                + Добавить человека
               </button>
             )}
             {section === 'deals' && (
@@ -1057,7 +1051,7 @@ export default function Workspace() {
             </div>
           )}
           {/* CRM-R6: home = projects board only — no lead-wall / «project optional» face above cards. */}
-          {!pid && section !== 'home' && section !== 'activity' && (
+          {!pid && !['home','activity','contacts','workspace-settings','settings','backups','privacy','connections'].includes(section) && (
             <div className="notice banner project-pick" role="status">
               {(me.projects || []).length > 0 || projectBoard.length > 0 ? (
                 <>
@@ -1090,10 +1084,52 @@ export default function Workspace() {
             </div>
           )}
           <>
-              {section === 'activity' && <ActivityBoard api={api} me={me}/>}
+              {section === 'workspace-settings'&&<WorkspaceSettings value={wsPrefs} busy={wsSaving||!wsReady} error={wsError} onChange={saveWorkspacePrefs} onReload={()=>void reloadWorkspacePrefs()} admin={me.role==='owner'}/>}
+              {section === 'contacts'&&!pid&&<WorkspacePeople api={api} projects={me.projects||[]} onOpen={id=>void act(()=>showContact(id))} onProject={openProject}/>}
+              {section === 'activity' && <ActivityBoard api={api} me={me} projectId={pid}/>}
+              {section==='texts'&&<section className="panel"><h2>Тексты проекта</h2><p>Откройте редактор, чтобы продолжить текст или создать новый.</p><a className="primary" href={'https://signal.vodopetov.ru/app/?view=content&project='+encodeURIComponent(pid)+'&return_to='+encodeURIComponent('https://crm.solo-pr.ru/crm/?project='+encodeURIComponent(pid)+'#texts')} target="_blank" rel="noreferrer">Открыть редактор текстов ↗</a></section>}
               {section === 'backups' && me.role==='owner' && <BackupSettings api={api}/>}
               {section === 'privacy' && me.role==='owner' && <PrivacyInbox api={api} pid={pid} projects={projectBoard.length?projectBoard:me.projects||[]}/>}
               {section === 'readiness' && <CourseReadiness api={api} pid={pid} isOwner={me.role==='owner'}/>}
+              {section==='learning'&&<>                  {!!pid && (
+                    <ProjectCoursesPanel
+                      courses={Array.isArray(dashboard?.courses) ? (dashboard.courses as Row[]) : []}
+                      projectName={
+                        typeof dashboard?.name === 'string'
+                          ? dashboard.name
+                          : String(me.projects?.find((p: Row) => p.id === pid)?.name || '')
+                      }
+                      busy={busy}
+                      canEdit={me.role === 'owner' || me.role === 'editor'}
+                      onBind={() =>
+                        setForm({
+                          title: 'Привязать курс Обучение',
+                          fields: [
+                            {
+                              key: 'course_id',
+                              label: 'Курс Обучение · externalId',
+                              required: true,
+                            },
+                            { key: 'label', label: 'Подпись (необязательно)' },
+                          ],
+                          save: async (v) => {
+                            await api(`/projects/${pid}/courses`, 'POST', {
+                              course_id: (v.course_id || '').trim(),
+                              label: (v.label || '').trim(),
+                            });
+                            await load();
+                          },
+                        })
+                      }
+                      onUnbind={(courseId) =>
+                        void act(async () => {
+                          await api(`/projects/${pid}/courses/${encodeURIComponent(courseId)}`, 'DELETE');
+                          await load();
+                        })
+                      }
+                    />
+                  )}
+<div className="project-actions"><button onClick={()=>goSection('readiness')}>Подготовка курса</button><a href="https://solo-pr.ru/account" target="_blank" rel="noreferrer">Мой кабинет слушателя ↗</a></div></>}
               {section === 'home' && (
                 <ProjectsBoardSection
                   items={projectBoard.length ? projectBoard : me.projects || []}
@@ -1127,6 +1163,7 @@ export default function Workspace() {
                       clientName={clientName}
                     />
                   )}
+                  <section className="panel"><h2>Работа с проектом</h2><div className="project-actions">{[['contacts','Люди'],['media','Материалы'],['campaigns','Кампании'],['products','Услуги и цены'],['learning','Курсы'],['readiness','Подготовка курса']].map(([id,label])=><button key={id} onClick={()=>goSection(id)}>{label}</button>)}</div></section>
                   <section className="panel" style={{ marginTop: 16 }} data-testid="overview-base-chain">
                     <div className="panel-title">
                       <h2>Базовая цепочка</h2>
@@ -1189,44 +1226,6 @@ export default function Workspace() {
                       </ul>
                     </section>
                   )}
-                  {!!pid && (
-                    <ProjectCoursesPanel
-                      courses={Array.isArray(dashboard?.courses) ? (dashboard.courses as Row[]) : []}
-                      projectName={
-                        typeof dashboard?.name === 'string'
-                          ? dashboard.name
-                          : String(me.projects?.find((p: Row) => p.id === pid)?.name || '')
-                      }
-                      busy={busy}
-                      canEdit={me.role === 'owner' || me.role === 'editor'}
-                      onBind={() =>
-                        setForm({
-                          title: 'Привязать курс Обучение',
-                          fields: [
-                            {
-                              key: 'course_id',
-                              label: 'Курс Обучение · externalId',
-                              required: true,
-                            },
-                            { key: 'label', label: 'Подпись (необязательно)' },
-                          ],
-                          save: async (v) => {
-                            await api(`/projects/${pid}/courses`, 'POST', {
-                              course_id: (v.course_id || '').trim(),
-                              label: (v.label || '').trim(),
-                            });
-                            await load();
-                          },
-                        })
-                      }
-                      onUnbind={(courseId) =>
-                        void act(async () => {
-                          await api(`/projects/${pid}/courses/${encodeURIComponent(courseId)}`, 'DELETE');
-                          await load();
-                        })
-                      }
-                    />
-                  )}
                   {tasks.some((t) => t.state === 'open') && (
                     <section className="panel" style={{ marginTop: 22 }}>
                       <div className="panel-title">
@@ -1263,21 +1262,7 @@ export default function Workspace() {
                       Перейти к продуктам →
                     </button>
                   </div>
-                  <section className="panel work-today-secondary" style={{ marginTop: 22 }} aria-label="Очередь дня">
-                    <div className="panel-title">
-                      <h2>Очередь дня</h2>
-                      <span className="muted">вторично · продажи выше</span>
-                    </div>
-                    <div className="two-column work-today-layout" style={{ marginTop: 12 }}>
-                      <WorkTodayPanel
-                        data={workToday}
-                        busy={busy}
-                        onOpenPerson={(id) => void act(() => showContact(id))}
-                        onRefresh={() => void act(() => loadWorkToday())}
-                      />
-                      <SalesRunbookPanel data={salesRunbook} />
-                    </div>
-                  </section>
+
                 </>
               )}
               {section === 'inbox' && (
@@ -1300,7 +1285,7 @@ export default function Workspace() {
                   meId={typeof me?.id === 'number' ? me.id : undefined}
                 />
               )}
-              {section === 'contacts' && (
+              {section === 'contacts' && !!pid && (
                 <section className="panel table-panel">
                   <div className="toolbar">
                     <form
@@ -1356,7 +1341,7 @@ export default function Workspace() {
                       </button>
                     ))}
                   </div>
-                  <div className="source-filters" role="group" aria-label="Ветка и размер страницы">
+                  <div className="source-filters" role="group" aria-label="Ветка и размер страницы"><select aria-label="Загрузка контактов" value={importBatchFilter} onChange={e=>{setImportBatchFilter(e.target.value);setOffset(0);setSelected([]);}}><option value="">Все загрузки</option>{importBatches.map(b=><option key={b.id} value={b.id}>Созданы загрузкой {new Date(b.created_at).toLocaleString("ru-RU")}{b.created_count===null?"":" · "+b.created_count}</option>)}</select>
                     <select
                       aria-label="Ветка"
                       value={branchFilter}
@@ -1390,7 +1375,8 @@ export default function Workspace() {
                   {selected.length > 0 && (
                     <div className="selection">
                       Выбрано: {selected.length}
-                      <button onClick={campaignForm}>Приветственная кампания</button>
+                      <button onClick={campaignForm}>Написать выбранным</button>
+                      <button disabled={busy} onClick={()=>void act(async()=>{if(!window.confirm('Убрать выбранных из активного списка проекта? История, покупки и оплаченный доступ сохранятся.'))return;await api('/workspace/people/membership','POST',{items:contacts.filter(c=>selected.includes(c.id)).map(c=>({id:c.id,revision:c.revision})),archived:true});setSelected([]);await load();})}>Убрать из списка</button>
                       <button onClick={() => setSelected([])}>Снять выбор</button>
                     </div>
                   )}

@@ -14,6 +14,7 @@ from app.inbox_models import WorkTicket,TicketMessage,TicketRead,TicketPreferenc
 router=APIRouter(prefix='/inbox-board')
 
 class Query(deps.Body):
+    state:Literal['new','reply','working','waiting','done']|None=None
     project_id:str=''
     client_mode:Literal['all','unassigned','selected','one']='all'
     person_ids:list[str]=Field(default_factory=list,max_length=500)
@@ -28,6 +29,7 @@ class Query(deps.Body):
 
 def conditions(db,admin,b):
     expr=[service.visibility(db,admin)]
+    if b.state:expr.append(WorkTicket.state==b.state)
     if b.client_mode=='unassigned':
         service.person_scope(db,admin,unassigned=True)
         expr.append(WorkTicket.person_id.in_(select(Person.id).where(service.unassigned_person())))

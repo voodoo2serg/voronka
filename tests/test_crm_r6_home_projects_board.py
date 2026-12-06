@@ -29,7 +29,8 @@ def test_crm_r6_home_is_projects_board_not_leads():
     assert "ProjectsBoardSection" in home_block
     assert "WorkTodayPanel" not in home_block
     overview_block = ws.split("section === 'overview'")[1].split("section === 'inbox'")[0]
-    assert "WorkTodayPanel" in overview_block
+    assert "WorkTodayPanel" not in overview_block
+    assert "WorkspaceSummary" in ws  # R2 replaces the duplicate Today surface.
 
 
 def test_crm_r6_go_home_clears_project_filter():

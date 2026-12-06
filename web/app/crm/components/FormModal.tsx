@@ -1,6 +1,7 @@
 'use client';
 
 import type { FormConfig } from '../types';
+import {useEffect,useRef,useState} from 'react';
 
 export function FormModal({
   form,
@@ -15,14 +16,24 @@ export function FormModal({
   onClose: () => void;
   onSubmit: (data: Record<string, string>) => Promise<void>;
 }) {
+  const [dirty,setDirty]=useState(false);
+  const dialog=useRef<HTMLElement>(null);
+  function close(){if(!dirty||window.confirm('Закрыть форму без сохранения изменений?'))onClose();}
+  useEffect(()=>{
+    const previous=document.activeElement as HTMLElement|null;
+    dialog.current?.querySelector<HTMLElement>('input,select,textarea,button')?.focus();
+    return()=>previous?.focus();
+  },[]);
+  useEffect(()=>{const unload=(e:BeforeUnloadEvent)=>{if(dirty){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',unload);return()=>window.removeEventListener('beforeunload',unload);},[dirty]);
   return (
     <div className="modal-layer">
-      <section role="dialog" aria-modal="true" aria-labelledby="form-title" className="modal">
+      <section ref={dialog} role="dialog" aria-modal="true" aria-labelledby="form-title" className="modal" onKeyDown={e=>{if(e.key==='Escape'&&!busy){e.preventDefault();e.stopPropagation();close();}if(e.key==='Tab'){const xs=[...dialog.current!.querySelectorAll<HTMLElement>('button,input,textarea,select')].filter(x=>!x.hasAttribute('disabled'));const first=xs[0],last=xs.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}}}>
         <div className="panel-title">
           <h2 id="form-title">{form.title}</h2>
-          <button aria-label="Закрыть форму" disabled={busy} onClick={onClose}>✕</button>
+          <button aria-label="Закрыть форму" disabled={busy} onClick={close}>✕</button>
         </div>
         <form
+          onChange={()=>setDirty(true)}
           onSubmit={(e) => {
             e.preventDefault();
             const data = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
@@ -59,7 +70,7 @@ export function FormModal({
           ))}
           {error && <p role="alert" className="error">{error}</p>}
           <div className="modal-footer">
-            <button type="button" disabled={busy} onClick={onClose}>Отмена</button>
+            <button type="button" disabled={busy} onClick={close}>Отмена</button>
             <button className="primary" disabled={busy}>{busy ? 'Сохранение…' : 'Сохранить'}</button>
           </div>
         </form>

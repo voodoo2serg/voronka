@@ -73,3 +73,21 @@ def test_payment_connection_checks_new_input_and_persists_result(crm,monkeypatch
         expect(page.get_by_text('Успешно',exact=True)).to_be_visible();assert os.getenv('YOOKASSA_ENABLED','0')!='1'
         page.reload();expect(page.get_by_text('Успешно',exact=True)).to_be_visible()
         browser.close()
+
+
+"""Run the isolated frontend contract in the existing browser CI job."""
+import os
+from pathlib import Path
+import subprocess
+import pytest
+
+
+@pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Browser job only')
+def test_workspace_browser_contract():
+    root=Path(__file__).resolve().parents[1]
+    env=os.environ.copy()
+    if not env.get('R2_CHROME_PATH'):
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:env['R2_CHROME_PATH']=p.chromium.executable_path
+    result=subprocess.run(['node','tests/workspace-r2.browser.cjs','--test'],cwd=root/'web',env=env,capture_output=True,text=True,timeout=180)
+    assert result.returncode==0,result.stdout[-2000:]+'\n'+result.stderr[-5000:]

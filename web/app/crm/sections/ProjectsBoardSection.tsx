@@ -19,7 +19,7 @@ export function ProjectsBoardSection({
       <div className="panel-title" style={{ marginBottom: 18 }}>
         <div>
           <h2>Проекты</h2>
-          <p className="muted">Первый экран после входа: контакты, деньги и ближайшие задачи по каждому направлению.</p>
+          
         </div>
         <button type="button" className="primary" disabled={busy} onClick={onCreate}>
           + Проект

@@ -20,12 +20,12 @@ def test_crm_workspace_authed_chrome_slots():
     src = (ROOT / "web" / "app" / "crm" / "Workspace.tsx").read_text(encoding="utf-8")
     assert 'data-staff-chrome="crm"' in src
     assert "staff-chrome__mark" in src
-    assert 'staff-chrome__product">Клиенты и продажи' in src or "staff-chrome__product\">Клиенты и продажи" in src
+    assert 'staff-chrome__product">Рабочее место' in src
     assert "staff-chrome__platform" in src
     assert "staff-chrome__logout" in src
     assert "Выйти" in src
     assert "SignalLauncher" in src
-    assert "staff-chrome__strip" in src
+    assert "staff-chrome__strip" not in src  # R2 removes duplicate navigation.
     assert "Запустить цепочку" in src
     # Chrome only after authed `me` gate — LoginScreen is the guest path.
     assert "if (!me)" in src
