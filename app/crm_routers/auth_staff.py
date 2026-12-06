@@ -156,6 +156,11 @@ def disable_staff(aid: int, admin=Depends(crm_actor)):
         raise HTTPException(409, "Нельзя отключить себя")
     with Session.begin() as db:
         must(db.get(Admin, aid)).active = False
+        if os.getenv('PLATFORM_ACCESS_MODE')=='enforce':
+            from app.crm_models import OidcLink
+            account=db.scalar(select(Account).where(Account.admin_id==aid))
+            if account:
+                for link in db.scalars(select(OidcLink).where(OidcLink.account_id==account.id,OidcLink.issuer==os.getenv('ACCESS_ADMIN_ISSUER','').rstrip('/'))):link.provisioning_status='conflict'
         audit(db, admin, "staff.disabled", admin_id=aid)
     auth.revoke_sessions(aid)
     return {"ok": True}

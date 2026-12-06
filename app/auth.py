@@ -1,7 +1,7 @@
 import hashlib, hmac, json, os, secrets, time
 from urllib.parse import parse_qsl
 import redis
-from fastapi import Cookie, Header, HTTPException
+from fastapi import Cookie, Header, HTTPException, Request
 from app.db import Session, Admin
 
 cache = redis.Redis.from_url(os.environ["REDIS_URL"], decode_responses=True)
@@ -50,6 +50,7 @@ def read_session_token(authorization: str = "", cookie: str | None = None):
     return ""
 
 def actor(
+    request: Request = None,
     authorization: str = Header(default=""),
     crm_session: str | None = Cookie(default=None, alias=CRM_SESSION_COOKIE),
 ):
@@ -64,10 +65,32 @@ def actor(
         admin = db.get(Admin, int(value))
         if not admin or not admin.active:
             raise HTTPException(403, "Доступ отозван")
-        from app.crm_models import Account, Membership
+        from app.crm_models import Account, Membership, OidcLink
         from app.db import Connection
         from sqlalchemy import select
-        if admin.role != "owner" and db.scalar(select(Account.id).where(Account.admin_id == admin.telegram_id)):
+        from app.platform_policy import read_policy, mode
+        policy = None
+        if mode() != 'off':
+            account = db.scalar(select(Account).where(Account.admin_id == admin.telegram_id))
+            expected_issuer = os.getenv('ACCESS_ADMIN_ISSUER', '').rstrip('/')
+            link = db.scalar(select(OidcLink).where(OidcLink.account_id == account.id, OidcLink.issuer == expected_issuer)) if account else None
+            path = request.url.path if request is not None else '/api/crm'
+            service = 'crm' if path.startswith(('/api/crm', '/crm')) else 'voronka'
+            if path.startswith('/api/crm/ai'):
+                service = 'ai_hub'
+            policy = read_policy(link.issuer if link else '', link.subject if link else '', service)
+            if policy and (policy['role'] == 'system_user' or policy['projects'] is not None):
+                # Detached before applying request-only restrictions: never persist these as native roles.
+                db.expunge(admin)
+                if admin.role == 'owner':
+                    admin.role = 'editor'
+                projects = select(Membership.project_id).where(Membership.admin_id == admin.telegram_id)
+                if policy['projects'] is not None:
+                    projects = projects.where(Membership.project_id.in_(policy['projects']))
+                admin.connection_ids = list(db.scalars(select(Connection.id).where(Connection.project_id.in_(projects))))
+        scoped = policy and (policy['role'] == 'system_user' or policy['projects'] is not None)
+        admin._platform_policy=policy
+        if not scoped and admin.role != "owner" and db.scalar(select(Account.id).where(Account.admin_id == admin.telegram_id)):
             projects = select(Membership.project_id).where(Membership.admin_id == admin.telegram_id)
             admin.connection_ids = list(db.scalars(select(Connection.id).where(Connection.project_id.in_(projects))))
         return admin

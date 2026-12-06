@@ -47,11 +47,15 @@ def password_ok(password, encoded):
 
 
 def project_ids(db, admin):
+    policy=getattr(admin,'_platform_policy',None)
     if admin.role == "owner":
-        return list(db.scalars(select(Project.id)))
+        result=list(db.scalars(select(Project.id)))
+        return [pid for pid in result if policy is None or policy['projects'] is None or pid in policy['projects']]
     explicit = list(db.scalars(select(Membership.project_id).where(Membership.admin_id == admin.telegram_id)))
     inherited = list(db.scalars(select(Connection.project_id).where(Connection.id.in_(admin.connection_ids), Connection.project_id.is_not(None))))
-    return list(set(explicit + inherited))
+    result=set(explicit+inherited)
+    if policy and policy['projects'] is not None:result.intersection_update(policy['projects'])
+    return list(result)
 
 
 def project_access(db, admin, project_id):
