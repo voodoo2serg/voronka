@@ -278,6 +278,8 @@ def test_migration_0004_matches_models_and_downgrades(crm):
         # Telegram forwarding (0022), covered by its own round-trip test.
         'crm_capture_bots','crm_capture_project_bots','crm_capture_bindings','crm_capture_link_challenges',
         'crm_capture_batches','crm_capture_items','crm_capture_receipts','crm_capture_commands',
+        # R2 presentation/read markers (0023), verified independently.
+        'crm_workspace_preferences','crm_learner_reads',
     }
     later_columns={
         'crm_campaigns': {'asset_id'},

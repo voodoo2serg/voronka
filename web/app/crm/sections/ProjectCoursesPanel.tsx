@@ -29,10 +29,10 @@ export function ProjectCoursesPanel({
   onUnbind,
 }: Props) {
   return (
-    <section className="panel" style={{ marginTop: 16 }} data-crm-r11="project-courses" aria-label="Курсы Обучение">
+    <section className="panel" style={{ marginTop: 16 }} data-crm-r11="project-courses" aria-label="Курсы">
       <div className="panel-title">
         <div>
-          <h2>Курсы Обучение</h2>
+          <h2>Курсы</h2>
           <p className="muted" style={{ margin: '4px 0 0' }}>
             Один курс может быть в нескольких проектах
             {projectName ? (
@@ -51,7 +51,7 @@ export function ProjectCoursesPanel({
         )}
       </div>
       {!courses.length && (
-        <p className="muted">Пока нет привязок. Добавьте Обучение course_id — тот же курс можно повесить на другой проект.</p>
+        <p className="muted">Курсов пока нет. Добавьте курс для этого проекта.</p>
       )}
       <ul className="branch-list course-bind-list">
         {courses.map((c) => {
@@ -63,8 +63,8 @@ export function ProjectCoursesPanel({
               <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div>
-                    <code>{courseId}</code>
-                    {c.label ? <span> {String(c.label)}</span> : null}
+                    <b>{c.label?String(c.label):'Курс'}</b><details><summary>Идентификатор курса</summary><code>{courseId}</code></details>
+                    
                   </div>
                   {ownName ? (
                     <p className="fine" style={{ margin: '4px 0 0' }}>

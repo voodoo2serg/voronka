@@ -117,6 +117,16 @@ def signal_media_meta(pid: str, admin=Depends(crm_actor)):
     }
 
 
+@router.get('/projects/{pid}/media-stats')
+def project_media_stats(pid:str,admin=Depends(crm_actor)):
+    with Session() as db:
+        project_access(db,admin,pid)
+    try:
+        return {'project_id':pid,**signal_media.project_stats(pid)}
+    except signal_media.SignalMediaError as exc:
+        raise _http_from_signal(exc) from exc
+
+
 @router.post("/projects/{pid}/signal-media/create", status_code=201)
 def create_signal_media_meta(pid: str, body: MetaCreateBody, admin=Depends(crm_actor)):
     """Create meta asset (poll / script / email_body / …) bound to this Project."""

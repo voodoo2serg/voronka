@@ -279,7 +279,8 @@ def test_contacts_and_frontend_r7_surface():
     assert "CLIENT_PAGE_SIZES" in ws
     overview = ws.split("section === 'overview'")[1].split("section === 'inbox'")[0]
     assert "ProjectSalesDashboard" in overview
-    assert "WorkTodayPanel" in overview  # demoted, still present (R6 contract)
+    assert "WorkTodayPanel" not in overview  # R2 uses the common compact summary.
+    assert "WorkspaceSummary" in ws
 
     domain = (ROOT / "app" / "projects_domain.py").read_text(encoding="utf-8")
     assert "assigned_profile_filter" in domain

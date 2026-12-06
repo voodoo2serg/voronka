@@ -345,6 +345,22 @@ def list_project_assets(
     }
 
 
+def project_stats(project_id: str) -> dict:
+    if not _signal_internal_configured():
+        raise SignalMediaError('media_fetch_not_configured','Медиатека пока не подключена')
+    try:
+        with httpx.Client(timeout=3.0,follow_redirects=False) as client:
+            response=client.get(f'{_signal_api_base()}/internal/media/project-stats',params={'voronka_project_id':project_id},headers=_signal_internal_headers())
+    except httpx.HTTPError as exc:
+        raise SignalMediaError('signal_internal_unreachable','Не удалось получить число материалов') from exc
+    if response.status_code!=200:
+        raise SignalMediaError('signal_list_failed','Число материалов временно недоступно',status_code=503)
+    value=response.json()
+    if value.get('project_id')!=project_id or any(not isinstance(value.get(k),int) or isinstance(value.get(k),bool) or value[k]<0 for k in ['total','text_total']):
+        raise SignalMediaError('signal_list_failed','Не удалось проверить число материалов',status_code=503)
+    return {'total':value['total'],'text_total':value['text_total']}
+
+
 def create_meta_asset(
     *,
     voronka_project_id: str,

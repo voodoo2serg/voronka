@@ -24,7 +24,7 @@ async def cabinet(request: Request):
         raise HTTPException(401, "Неверная подпись сайта")
     try:
         body = json.loads(raw)
-        if not isinstance(body, dict) or set(body) - {"identity", "operation", "text", "request_id", "order_id"}:
+        if not isinstance(body, dict) or set(body) - {"identity", "operation", "text", "request_id", "order_id", "kind", "cursor", "message_id"}:
             raise ValueError()
     except (ValueError, TypeError):
         raise HTTPException(422, "Неверный запрос") from None
@@ -38,10 +38,14 @@ async def cabinet(request: Request):
                 return service.claim_orders(db, value)
             if operation == "message":
                 return service.message(db, value, body)
+            if operation == 'history':
+                return service.history(db,value,body)
+            if operation == 'read':
+                return service.mark_read(db,value,body.get('message_id'))
             if operation != "pay":
                 raise HTTPException(422, "Неизвестное действие")
             person = service.person_for(db, value)
-            owned = service.owned_orders(db, value, person)
+            owned = service.owned_orders(db, value, person, order_id=body.get('order_id'))
             if not any(o.id == body.get("order_id") for o in owned):
                 raise HTTPException(404, "Заказ не найден")
             request_id = str(body.get("request_id") or "")

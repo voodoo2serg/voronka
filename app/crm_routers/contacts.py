@@ -66,6 +66,7 @@ def contacts(
     q: str = "",
     tag: str = "",
     source: str = "",
+    import_batch: str = "",
     branch_id: str = "",
     offset: int = 0,
     limit: int = 50,
@@ -83,7 +84,11 @@ def contacts(
         raise HTTPException(422, "Неизвестный фильтр источника")
     with Session() as db:
         project_access(db, admin, pid)
-        query = select(Profile).where(Profile.project_id == pid, assigned_profile_filter(admin))
+        from app.crm_routers.workspace import active_profile
+        query = select(Profile).where(Profile.project_id == pid, assigned_profile_filter(admin), active_profile())
+        if import_batch:
+            if len(import_batch)>36:raise HTTPException(422,'Выберите загрузку')
+            query=query.where(Profile.extra['import_batch'].as_string()==import_batch)
         if q:
             escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
             query = query.where(or_(*[field.ilike(f"%{escaped}%", escape="\\") for field in (Profile.name, Profile.email, Profile.phone, Profile.company)]))
