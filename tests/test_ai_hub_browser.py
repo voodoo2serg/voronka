@@ -58,6 +58,7 @@ def test_copilot_native_session_history_and_control(crm,monkeypatch,tmp_path,wid
             expect(page.locator("solo-copilot #launch")).to_have_count(0)
             page.get_by_label("Логин",exact=True).fill("owner");page.get_by_label("Пароль",exact=True).fill("owner-password-123")
             page.get_by_role("button",name="Аварийный вход",exact=True).click()
+            page.locator("button.project-card").filter(has_text="Соло-PR").click()
             page.locator("solo-copilot #launch").wait_for(state="visible");page.locator("solo-copilot #launch").click()
             page.locator("solo-copilot #text").fill("Придумай приветствие для учебного курса")
             page.locator("solo-copilot #confirmed").check();page.locator("solo-copilot #send").click()
