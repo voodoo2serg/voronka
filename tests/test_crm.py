@@ -283,6 +283,8 @@ def test_migration_0004_matches_models_and_downgrades(crm):
         'crm_capture_batches','crm_capture_items','crm_capture_receipts','crm_capture_commands',
         # R2 presentation/read markers (0023), verified independently.
         'crm_workspace_preferences','crm_learner_reads',
+            # R3 (0024): immutable course publications have a separate round-trip test.
+            'crm_course_workspaces','crm_course_publications',
     }
     later_columns={
         'crm_campaigns': {'asset_id'},

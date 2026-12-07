@@ -105,5 +105,7 @@ def test_frontend_r10_markers():
     assert "applyLocationSearch" in ws
     assert "asset_id" in ws
     media = (ROOT / "web/app/crm/sections/MediaLibrarySection.tsx").read_text(encoding="utf-8")
-    assert "returnNodeId" in media
-    assert "crmConstructorSquareHref" in media
+    assert "from './MaterialManager'" in media
+    manager=(ROOT / "web/app/crm/sections/MaterialManager.tsx").read_text(encoding="utf-8")
+    assert "returnNodeId" in manager
+    assert "onPick?.(item.asset_id,item)" in manager
