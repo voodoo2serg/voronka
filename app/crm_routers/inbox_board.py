@@ -236,10 +236,19 @@ def check_recipient(db,t,identity,purpose,need_inbound=False):
     return c
 
 def pause_automation(db,identity):
-    n=0
-    for r in db.scalars(select(Run).where(Run.identity_id==identity.id,Run.status.in_(['active','waiting','delayed'])).with_for_update()):r.state={**r.state,'_before_pause':r.status};r.status='paused';n+=1
-    for out in db.scalars(select(Outbox).where(Outbox.identity_id==identity.id,Outbox.run_id.is_not(None),Outbox.status=='pending').with_for_update()):out.status='held'
-    return n
+    connection=db.get(Connection,identity.connection_id);contact=db.get(Contact,identity.contact_id)
+    scope=Run.identity_id==identity.id
+    if connection and connection.project_id and contact:
+        profiles=select(Profile.id).where(Profile.project_id==connection.project_id)
+        profiles=profiles.where(Profile.person_id==contact.person_id) if contact.person_id else profiles.where(Profile.contact_id==identity.contact_id)
+        # R3 runs retain the selected CRM profile server-side. Pause only the
+        # same person's runs in this project, including a different channel.
+        scope=or_(scope,Run.state['_r3_profile_id'].as_string().in_(profiles))
+    paused=[]
+    for r in db.scalars(select(Run).where(scope,Run.status.in_(['active','waiting','delayed'])).with_for_update()):
+        r.state={**r.state,'_before_pause':r.status,'_pause_reason':'staff_reply'};r.status='paused';paused.append(r.id)
+    for out in db.scalars(select(Outbox).where(Outbox.run_id.in_(paused),Outbox.status=='pending').with_for_update()):out.status='held'
+    return len(paused)
 
 @router.post('/tickets/{tid}/commands')
 def command(tid:str,b:Command,admin=Depends(deps.crm_actor)):

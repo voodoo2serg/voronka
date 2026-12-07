@@ -119,6 +119,21 @@ def outgoing():
         if not board_allowed:
             row.status,row.error='cancelled',board_reason
             return True
+        if row.payload.get('_r3_profile_id'):
+            from app.crm_models import Profile
+            from app.db import Admin
+            from app.crm_service import available_identity,project_access
+            profile=db.get(Profile,row.payload['_r3_profile_id']);actor=db.get(Admin,row.payload.get('_r3_actor_id'))
+            allowed=bool(profile and actor and actor.active and profile.project_id==connection.project_id)
+            if allowed:
+                try:project_access(db,actor,connection.project_id)
+                except Exception:allowed=False
+                if actor.role!='owner' and connection.id not in actor.connection_ids:allowed=False
+                recipient,_=available_identity(db,profile,connection.id)
+                if not recipient or str(recipient.chat_id)!=str(row.chat_id):allowed=False
+            if not allowed:
+                row.status,row.error='cancelled','chain_permission_or_recipient_changed'
+                return True
         if row.payload.get("crm_campaign_id"):
             from app.crm_models import Campaign, Profile
             campaign = db.get(Campaign, row.payload["crm_campaign_id"])
@@ -129,8 +144,10 @@ def outgoing():
             if campaign.state == "paused":
                 row.status = "held"
                 return True
-            if connection.platform == "email" and (not profile.extra.get("email_allowed") or profile.email != row.chat_id):
-                row.status, row.error = "cancelled", "email_permission_or_address_changed"
+            from app.crm_service import available_identity
+            recipient, reason = available_identity(db, profile, connection.id)
+            if not recipient or str(recipient.chat_id) != str(row.chat_id):
+                row.status, row.error = "cancelled", "recipient_permission_or_address_changed"
                 return True
         # Per-bot cap complements the existing per-chat cap; platform 429 still wins.
         bucket = f"bot-rate:{connection.id}:{int(time.time())}"

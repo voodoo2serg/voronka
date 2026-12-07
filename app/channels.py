@@ -43,21 +43,29 @@ def send(connection, chat_id, payload, message_key):
     if connection.platform == "email":
         import smtplib
         from email.message import EmailMessage
-        if not os.getenv("SMTP_HOST") or not os.getenv("SMTP_FROM"):
-            raise DeliveryRejected("smtp_not_configured")
+        vault=payload.get('delivery_vault_id')
+        if vault:
+            from app.db import Session
+            from app.crm_routers.action_chains import _email_transport
+            with Session() as db:
+                config=_email_transport(db,connection.project_id,{'config':{'from_vault_id':vault}})
+            if not config.get('ok'):raise DeliveryRejected('email_connection_unavailable')
+        else:
+            config={'host':os.getenv('SMTP_HOST'),'from':os.getenv('SMTP_FROM'),'port':int(os.getenv('SMTP_PORT','587')),'user':os.getenv('SMTP_USER'),'password':os.getenv('SMTP_PASSWORD')}
+        if not config.get('host') or not config.get('from'):raise DeliveryRejected('smtp_not_configured')
         message = EmailMessage()
-        message["From"], message["To"] = os.environ["SMTP_FROM"], chat_id
-        message["Subject"] = payload.get("subject", "Сообщение Соло-PR")
-        message["Message-ID"] = f"<{message_key}@voronka.local>"
-        message.set_content(payload.get("text", ""))
+        message['From'],message['To']=config['from'],chat_id
+        message['Subject']=payload.get('subject','Сообщение Соло-PR')
+        message['Message-ID']=f'<{message_key}@voronka.local>'
+        message.set_content(payload.get('text',''))
         try:
-            with smtplib.SMTP(os.environ["SMTP_HOST"], int(os.getenv("SMTP_PORT", "587")), timeout=20) as smtp:
-                smtp.starttls()
-                if os.getenv("SMTP_USER"):
-                    smtp.login(os.environ["SMTP_USER"], os.environ["SMTP_PASSWORD"])
+            transport=smtplib.SMTP_SSL if int(config['port'])==465 else smtplib.SMTP
+            with transport(config['host'],int(config['port']),timeout=20) as smtp:
+                if int(config['port'])!=465:smtp.starttls()
+                if config.get('user'):smtp.login(config['user'],config['password'])
                 smtp.send_message(message)
         except smtplib.SMTPRecipientsRefused:
-            raise DeliveryRejected("email_recipient_rejected")
+            raise DeliveryRejected('email_recipient_rejected')
         return DeliveryReceipt(message["Message-ID"])
     token = credential(connection.token_env)
     kind, text = payload.get("type", "text"), payload.get("text", "")

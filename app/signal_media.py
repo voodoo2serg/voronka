@@ -408,6 +408,32 @@ def create_meta_asset(
     return resp.json() if resp.content else {}
 
 
+def catalog_request(project_id: str, *, asset_id: str | None = None, operation: str = 'list',
+        params: dict | None = None, payload: dict | None = None) -> dict:
+    """Only called after CRM project ACL; transport credentials never reach the browser."""
+    from urllib.parse import quote
+    if not _signal_internal_configured():
+        raise SignalMediaError('media_fetch_not_configured', 'Медиатека пока не подключена')
+    suffix = '/'+quote(asset_id, safe='') if asset_id else ''
+    if operation in {'reuse', 'uses'}:
+        suffix += '/'+operation
+    method = 'PATCH' if operation == 'edit' else 'POST' if operation in {'reuse', 'uses'} else 'GET'
+    query = {'project_id': project_id, **(params or {})} if method == 'GET' else None
+    body = {**(payload or {}), 'project_id': project_id} if method != 'GET' and operation != 'reuse' else payload
+    try:
+        with httpx.Client(timeout=30, follow_redirects=False) as client:
+            response = client.request(method, _signal_api_base()+'/internal/media/catalog'+suffix,
+                params=query, json=body, headers=_signal_internal_headers())
+    except httpx.HTTPError as exc:
+        raise SignalMediaError('signal_internal_unreachable', 'Медиатека временно недоступна') from exc
+    if response.status_code >= 400:
+        _raise_from_signal_response(response, fallback_code='signal_catalog_failed')
+    value = response.json()
+    if not isinstance(value, dict):
+        raise SignalMediaError('signal_catalog_failed', 'Не удалось прочитать материал', status_code=502)
+    return value
+
+
 def upload_project_asset(
     *,
     voronka_project_id: str,

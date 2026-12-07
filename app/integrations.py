@@ -24,7 +24,7 @@ DEST_SOLO = "solo_pr"
 DEST_LMS = "lms_end"
 DEST_SIGNAL = "signal"
 
-KINDS_SOLO = {"deal.paid", "access.granted", "access.revoked"}
+KINDS_SOLO = {"deal.paid", "access.granted", "access.revoked","certificate.delivery_requested"}
 KINDS_LMS = {"enrollment.desired", "enrollment.revoked"}
 KINDS_SIGNAL = {"course.access_granted", "payment.received"}
 
@@ -781,6 +781,8 @@ def deliver_one(db, row: IntegrationOutbox) -> bool:
     url = _url(row.destination)
     if row.kind == 'catalog.published' and url:
         url = os.getenv('SOLO_PR_CATALOG_URL') or url.split('/api/')[0].rstrip('/') + '/api/integrations/catalog'
+    if row.kind=='certificate.delivery_requested' and row.destination==DEST_SOLO and url:
+        url=os.getenv('SOLO_PR_CERTIFICATES_URL') or url.split('/api/')[0].rstrip('/')+'/api/integrations/certificates'
     secret = _secret(row.destination)
     if not url or not secret:
         # Keep neighbor money/access/CE events retryable when env is filled later
@@ -818,6 +820,12 @@ def deliver_one(db, row: IntegrationOutbox) -> bool:
         with httpx.Client(timeout=20) as client:
             response = client.post(url, content=body, headers=headers)
         if 200 <= response.status_code < 300:
+            if row.kind=='certificate.delivery_requested':
+                try:ack=response.json()
+                except ValueError:return _defer_delivery(row,'certificate_ack_mismatch')
+                if not isinstance(ack,dict):return _defer_delivery(row,'certificate_ack_mismatch')
+                if ack.get('certificate_id')!=(row.payload.get('certificate') or {}).get('certificate_id') or ack.get('sha256')!=row.payload.get('sha256') or ack.get('status')!='queued':
+                    return _defer_delivery(row,'certificate_ack_mismatch')
             if row.kind == 'catalog.published':
                 ack=response.json()
                 if ack.get('publication_id') != row.payload.get('publication_id') or ack.get('sha256') != row.payload.get('sha256') or ack.get('status') not in ('active','superseded'):

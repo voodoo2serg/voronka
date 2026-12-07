@@ -89,6 +89,8 @@ def constructor_meta(project_id: str | None = None, admin=Depends(crm_actor)):
 
         with Session() as db:
             project_access(db, admin, pid)
+            from app.db import Connection
+            delivery_connections=[{'id':c.id,'name':c.name,'platform':c.platform,'active':c.active,'role':c.role} for c in db.scalars(select(Connection).where(Connection.project_id==pid)) if admin.role=='owner' or c.id in admin.connection_ids]
             vault_email = cv.list_for_picker(db, pid, types=["email_smtp"])
             vault_payment = cv.list_for_picker(db, pid, types=["robokassa", "yookassa"])
             vault_messaging = cv.list_for_picker(
@@ -113,6 +115,8 @@ def constructor_meta(project_id: str | None = None, admin=Depends(crm_actor)):
             {"id": "payment", "label": "Оплата"},
             {"id": "code", "label": "Код / доступ"},
             {"id": "wait", "label": "Пауза"},
+            {"id": "condition", "label": "Условие"},
+            {"id": "operator_pause", "label": "Ждать решения сотрудника"},
             {"id": "finish", "label": "Финиш"},
         ],
         "from_identities": from_list,
@@ -131,6 +135,7 @@ def constructor_meta(project_id: str | None = None, admin=Depends(crm_actor)):
             {"id": "open", "label": "Открытая сумма"},
         ],
         "client_receives_label": "Клиент получает",
+        "delivery_connections": delivery_connections if pid else [],
         "secrets_exposed": False,
         # CART-04: cart asset kind → node kind (Constructor «+» from CMS cart).
         "cart_kind_map": {
@@ -334,6 +339,15 @@ def patch_chain(cid: str, body: ChainPatch, admin=Depends(crm_actor)):
             project_access(db, admin, row.project_id)
             if row.revision != body.revision:
                 raise HTTPException(409, "Цепочка изменена — обновите страницу")
+            unchanged=True
+            for field in body.model_fields_set-{'revision'}:
+                value=getattr(body,field)
+                if field=='branch_id':value=value or None
+                if field=='nodes':
+                    try:value=validate_action_nodes(value)
+                    except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+                if getattr(row,field)!=value:unchanged=False
+            if unchanged and row.is_base:return encode(row)
             if body.name is not None:
                 row.name = body.name.strip()
             if body.description is not None:
@@ -375,6 +389,15 @@ def patch_chain(cid: str, body: ChainPatch, admin=Depends(crm_actor)):
         raise HTTPException(409, "Базовая цепочка уже меняется — повторите сохранение") from exc
 
 
+@router.post('/action-chains/{cid}/validate')
+def validate_chain(cid: str, admin=Depends(crm_actor)):
+    with Session() as db:
+        row=must(db.get(ActionChain,cid));project_access(db,admin,row.project_id)
+        try:graph=chain_to_funnel_graph(row.nodes)
+        except ValueError as exc:raise HTTPException(422,str(exc)) from exc
+        return {'valid':True,'revision':row.revision,'steps':len(row.nodes),'graph':graph,'sent':False,'published':False}
+
+
 @router.post("/action-chains/{cid}/publish")
 def publish_chain(cid: str, admin=Depends(crm_actor)):
     """Persist → Funnel draft/publish so ActionChain becomes runtime base layer."""
@@ -385,10 +408,17 @@ def publish_chain(cid: str, admin=Depends(crm_actor)):
         if not nodes:
             raise HTTPException(422, "Добавьте хотя бы один шаг")
         try:
-            graph = chain_to_funnel_graph(nodes)
+            from app.action_materials import prepare_materials
+            prepared=prepare_materials(db,row,admin)
+            graph = chain_to_funnel_graph(prepared)
             validate_graph(graph)
         except ValueError as exc:
             raise HTTPException(422, f"Граф: {exc}") from exc
+        if row.funnel_id:
+            old_funnel=db.get(Funnel,row.funnel_id)
+            previous=db.get(Version,old_funnel.published_version_id) if old_funnel and old_funnel.published_version_id else None
+            if row.state=='published' and previous and previous.graph==graph:
+                return encode(row)
         if row.funnel_id:
             funnel = must(db.scalar(select(Funnel).where(Funnel.id == row.funnel_id).with_for_update()))
             funnel.draft = graph
@@ -407,6 +437,7 @@ def publish_chain(cid: str, admin=Depends(crm_actor)):
             db.add(funnel)
             db.flush()
             row.funnel_id = funnel.id
+        funnel.connection_ids=sorted({n.get('config',{}).get('connection_id') for n in prepared if n.get('config',{}).get('connection_id')})
         version = Version(id=uid(), funnel_id=funnel.id, graph=graph, created_at=now())
         db.add(version)
         db.flush()
@@ -715,7 +746,7 @@ def _dry_run_telegram(to: str, text: str, token_info: dict[str, Any]) -> dict:
                 "channel": "telegram",
                 "status": r.status_code,
                 "to": str(payload["chat_id"]),
-                "message": f"Telegram доставлено → {payload['chat_id']}",
+                "message": f"Telegram принял сообщение → {payload['chat_id']}",
                 "vault_id": token_info.get("vault_id"),
                 "source": token_info.get("source"),
             }
@@ -771,7 +802,7 @@ def _summarize_dry_run(steps: list[dict], *, email: str, telegram: str) -> dict[
             parts.append(f"email → {email}")
         if telegram:
             parts.append(f"Telegram → {telegram}")
-        message = "Доставлено: " + (" · ".join(parts) if parts else f"{ok_n} канал(ов)")
+        message = "Принято сервисом: " + (" · ".join(parts) if parts else f"{ok_n} канал(ов)")
     elif ok_n == 0:
         status = "fail"
         ok = False

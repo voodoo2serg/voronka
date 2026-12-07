@@ -21,6 +21,11 @@ from app.crm_routers.company_setup import router as company_setup_router
 from app.crm_routers.reconcile import router as reconcile_router
 from app.crm_routers.projects_board import router as projects_board_router
 from app.crm_routers.action_chains import router as action_chains_router
+from app.crm_routers.action_execution import router as action_execution_router
+from app.crm_routers.research import router as research_router
+from app.crm_routers.assistant_tools import router as assistant_tools_router
+from app.crm_routers.course_workspace import router as course_workspace_router
+from app.crm_routers.course_certificates import router as course_certificates_router
 from app.crm_routers.payment_settings import router as payment_settings_router
 from app.crm_routers.connection_vault import router as connection_vault_router
 from app.crm_routers.signal_media_bff import router as signal_media_bff_router
@@ -46,6 +51,11 @@ def build_router() -> APIRouter:
     router.include_router(oidc_staff_router)
     router.include_router(projects_board_router)
     router.include_router(action_chains_router)
+    router.include_router(action_execution_router)
+    router.include_router(research_router)
+    router.include_router(assistant_tools_router)
+    router.include_router(course_workspace_router)
+    router.include_router(course_certificates_router)
     router.include_router(payment_settings_router)
     router.include_router(yookassa_connections_router)
     router.include_router(course_launch_router)

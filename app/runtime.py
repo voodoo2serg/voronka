@@ -99,6 +99,11 @@ def event(db, kind, connection_id=None, contact_id=None, run_id=None, actor_id=N
     on_event(db,row)
 
 def queue(db, identity, payload, run=None):
+    if run and (run.state or {}).get('_r3_profile_id'):
+        from app.communication_templates import render
+        payload={**payload,**{k:v for k,v in run.state.items() if k in ('_r3_profile_id','_r3_actor_id','_r3_chain_id')}}
+        payload['text']=render(str(payload.get('text') or ''),name=run.state.get('name',''))
+        if payload.get('subject'):payload['subject']=render(payload['subject'],name=run.state.get('name',''))
     if run and (run.state or {}).get('_inbox_ticket_id'):
         payload={**payload,**{k:v for k,v in run.state.items() if k in ('_inbox_ticket_id','_inbox_person_id','_inbox_purpose','_inbox_actor_id')}}
     position = 0
@@ -394,6 +399,14 @@ def advance(db, run, identity):
         kind = node["type"]
         event(db, "node.entered", identity.connection_id, contact.id, run.id, node=key)
         if kind in {"text", "photo", "video", "video_note", "voice", "document"}:
+            from app.action_delivery import delivery_identity
+            delivery=delivery_identity(db,run,identity,node)
+            if delivery is None:
+                pause_for_operator(db,run,identity,contact,reason='channel_not_connected',task_title='Уточните подключение и доступный канал связи')
+                state=dict(run.state)
+                break
+            identity=delivery;run.identity_id=identity.id
+            connection=db.get(Connection,identity.connection_id)
             # Circle messages have no caption in Telegram: queue explanatory text first.
             if kind == "video_note" and node.get("text"):
                 queue(db, identity, {"type": "text", "text": node["text"]}, run)
@@ -455,18 +468,10 @@ def advance(db, run, identity):
                 .with_for_update()
             )
             if not target:
-                # Private chat_id for Telegram/MAX equals user id until the user opens DM.
-                target = Identity(
-                    id=uid(),
-                    contact_id=contact.id,
-                    connection_id=target_cid,
-                    external_user_id=identity.external_user_id,
-                    chat_id=identity.external_user_id,
-                    name=identity.name or "",
-                )
-                db.add(target)
-                db.flush()
-                event(db, "identity.handoff_created", target_cid, contact.id, run.id, from_connection=identity.connection_id)
+                pause_for_operator(db,run,identity,contact,reason='target_dialog_missing',task_title='Предложите человеку открыть личный диалог с ботом')
+                event(db,'identity.handoff_unavailable',target_cid,contact.id,run.id)
+                state=dict(run.state)
+                break
             run.identity_id = target.id
             identity = target
             event(db, "run.handoff", target_cid, contact.id, run.id, from_connection=node.get("from") or "")

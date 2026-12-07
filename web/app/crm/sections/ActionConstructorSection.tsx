@@ -7,6 +7,7 @@ import {
   signalMediaLibraryHref,
 } from '../portals';
 import type { ApiFn, Row } from '../types';
+import {ChainRuns} from './ChainRuns';
 
 type NodeRow = {
   id: string;
@@ -299,7 +300,10 @@ export function ActionConstructorSection({
     setEditorOpen(true);
     setEditorFocus('message');
     persistDraft({ nodeId, selectedIndex: idx });
-    onNotice(`Медиа привязано · ${assetId.slice(0, 8)}…`);
+    void api(`/projects/${pid}/materials/${assetId}`).then(material=>{
+      setNodes(prev=>prev.map(n=>n.id===nodeId&&n.media_asset_id===assetId?{...n,config:{...n.config,material_revision:material.revision||0,...(!n.config.body&&material.body_text?{body:material.body_text,text:material.body_text}:{})}}:n));
+    }).catch(()=>onNotice('Не удалось открыть выбранный материал. Повторите выбор.'));
+    onNotice('Материал выбран');
     return true;
   }
 
@@ -382,48 +386,14 @@ export function ActionConstructorSection({
     return br ? `ветки «${String(br.name)}»` : 'ветки';
   }
 
-  async function saveChain() {
-    await onBusy(async () => {
-      const scopeBranch = branchId || null;
-      if (chainId) {
-        const row = await api(`/action-chains/${chainId}`, 'PATCH', {
-          name,
-          nodes,
-          revision,
-          branch_id: scopeBranch ?? '',
-        });
-        setRevision(row.revision);
-        setChainId(row.id);
-        setIsBase(Boolean(row.is_base));
-        setBranchId(row.branch_id ? String(row.branch_id) : '');
-        onNotice(`Сохранено как базовая цепочка ${baseScopeLabel(row.branch_id)}`);
-      } else {
-        const row = await api(`/projects/${pid}/action-chains`, 'POST', {
-          name,
-          nodes,
-          branch_id: scopeBranch,
-        });
-        setChainId(row.id);
-        setRevision(row.revision);
-        setIsBase(Boolean(row.is_base));
-        setBranchId(row.branch_id ? String(row.branch_id) : '');
-        onNotice(`Создано как базовая цепочка ${baseScopeLabel(row.branch_id)}`);
-      }
-      await refresh();
-    });
+  async function persistChain() {
+    const body={name,nodes,branch_id:branchId||null};
+    const row=chainId?await api(`/action-chains/${chainId}`,'PATCH',{...body,branch_id:branchId||'',revision}):await api(`/projects/${pid}/action-chains`,'POST',body);
+    setRevision(row.revision);setChainId(row.id);setIsBase(!!row.is_base);setBranchId(row.branch_id||'');return row;
   }
-
-  async function publishChain() {
-    await onBusy(async () => {
-      if (!chainId) await saveChain();
-      const id = chainId;
-      if (!id) return;
-      const row = await api(`/action-chains/${id}/publish`, 'POST');
-      setRevision(row.revision);
-      onNotice('Опубликовано в runtime (ActionChain → Funnel)');
-      await refresh();
-    });
-  }
+  async function saveChain(){await onBusy(async()=>{await persistChain();await refresh();onNotice('Цепочка сохранена')})}
+  async function publishChain(){await onBusy(async()=>{const saved=await persistChain();const row=await api(`/action-chains/${saved.id}/publish`,'POST');setRevision(row.revision);onNotice('Версия цепочки опубликована. Текущие запуски сохраняют свою версию.');await refresh()})}
+  async function validateChain(){await onBusy(async()=>{const saved=await persistChain();await api(`/action-chains/${saved.id}/validate`,'POST');onNotice('План проверен. Сообщения не отправлялись.')})}
 
   async function dryRun() {
     await onBusy(async () => {
@@ -437,7 +407,7 @@ export function ActionConstructorSection({
       });
       setDryResult(r);
       const status = String(r.status || (r.ok ? 'ok' : 'fail'));
-      const msg = String(r.status_message || (r.ok ? 'Доставлено' : 'Не доставлено'));
+      const msg = String(r.status_message || (r.ok ? 'Принято сервисом' : 'Не доставлено'));
       if (status === 'ok') onNotice(`Проверка: ${msg}`);
       else if (status === 'partial') onNotice(`Проверка (частично): ${msg}`);
       else onNotice(`Проверка не прошла: ${msg}`);
@@ -525,7 +495,7 @@ export function ActionConstructorSection({
                   onClick={() => addNodeKind(String(kind.id), afterIndex)}
                 >
                   <b>{String(kind.label || kind.id)}</b>
-                  <small>{String(kind.id)}</small>
+                  
                 </button>
               ))
             ) : (
@@ -847,6 +817,7 @@ export function ActionConstructorSection({
               <button type="button" disabled={busy} onClick={() => void saveChain()}>
                 Сохранить
               </button>
+              <button type="button" disabled={busy} onClick={()=>void validateChain()}>Проверить план</button>
               <button type="button" className="primary" disabled={busy} onClick={() => void publishChain()}>
                 Опубликовать
               </button>
@@ -888,13 +859,14 @@ export function ActionConstructorSection({
                   <button type="button" className="square-body" onClick={() => selectStep(index)}>
                     <b>{node.title}</b>
                     <small>
-                      {node.kind}
+                      {nodeKinds.find(k=>k.id===node.kind)?.label||node.kind}
                       {node.media_asset_id ? ` · ${String(node.media_asset_id).slice(0, 8)}…` : ''}
                     </small>
                     {nodeBody(node) ? (
                       <span className="constructor-square-snippet">{nodeBody(node).slice(0, 72)}</span>
                     ) : null}
                   </button>
+                  {node.kind==='condition'&&<small className="chain-branches">Да → {nodes.find(n=>n.id===node.config.yes)?.title||'Завершить'}<br/>Нет → {nodes.find(n=>n.id===node.config.no)?.title||'Завершить'}</small>}
                   <SquareSender index={index} node={node} />
                 </div>
                 <div className="constructor-connector constructor-connector-h">
@@ -934,10 +906,11 @@ export function ActionConstructorSection({
             </div>
           )}
 
+          <ChainRuns api={api} pid={pid} cid={chainId} revision={revision} connections={meta?.delivery_connections||[]} onBusy={onBusy} onNotice={onNotice} busy={busy}/>
           <div className="constructor-dryrun">
-            <h3>Проверить</h3>
+            <h3>Тестовая отправка</h3>
             <p className="fine">
-              Реальная тестовая отправка на указанные адреса через Почта Почта и Telegram-бот из Подключений.
+              Сообщение действительно отправится на указанный адрес.
             </p>
             <label>
               Email
@@ -962,7 +935,7 @@ export function ActionConstructorSection({
               />
             </label>
             <button type="button" disabled={busy} onClick={() => void dryRun()}>
-              Проверить
+              Отправить тестовое сообщение
             </button>
             {dryResult ? (
               <div
@@ -974,7 +947,7 @@ export function ActionConstructorSection({
               >
                 <b>
                   {dryResult.ok
-                    ? 'Доставлено'
+                    ? 'Принято сервисом'
                     : String(dryResult.status) === 'partial'
                       ? 'Частично'
                       : 'Не доставлено'}
@@ -1102,7 +1075,7 @@ export function ActionConstructorSection({
                   <div>
                     <h2>Шаг {(selected ?? 0) + 1}</h2>
                     <p className="muted">
-                      {current.kind}
+                      {(meta?.kinds||[]).find((k:Row)=>k.value===current.kind)?.label||({email:'Письмо',telegram:'Telegram',survey:'Вопрос',wait:'Пауза',condition:'Условие',operator_pause:'Решение сотрудника',finish:'Завершение'} as Record<string,string>)[current.kind]||'Действие'}
                       {editorFocus === 'action' ? ' · детали действия' : ''}
                     </p>
                   </div>
@@ -1124,6 +1097,12 @@ export function ActionConstructorSection({
                   />
                 </label>
 
+                {['email','telegram'].includes(current.kind)&&<label>Подключение для доставки<select value={String(current.config.connection_id||'')} onChange={e=>updateNode(selected,{config:{...current.config,connection_id:e.target.value||undefined}})}><option value="">Подключение запуска</option>{((meta?.delivery_connections||[]) as Row[]).filter(c=>c.active&&c.platform===current.kind&&c.role!=='channel').map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
+                {current.kind==='survey'&&<><label>Имя ответа для условий<input value={String(current.config.key||'q_'+current.id)} onChange={e=>updateNode(selected,{config:{...current.config,key:e.target.value}})}/></label><label>Вопрос<textarea rows={3} value={String(current.config.question||current.config.body||current.title)} onChange={e=>updateNode(selected,{config:{...current.config,question:e.target.value}})}/></label><label>Варианты ответа, по одному на строке<textarea rows={4} value={Array.isArray(current.config.options)?current.config.options.join('\n'):'Да\nНет'} onChange={e=>updateNode(selected,{config:{...current.config,options:e.target.value.split('\n')}})}/></label></>}
+                {current.kind==='condition'&&<><label>Ответ на вопрос<select value={String(current.config.key||'')} onChange={e=>updateNode(selected,{config:{...current.config,key:e.target.value}})}><option value="">Выберите вопрос</option>{nodes.filter(n=>n.kind==='survey').map(n=><option key={n.id} value={String(n.config.key||'q_'+n.id)}>{n.title}</option>)}</select></label><label>Ответ равен<input value={String(current.config.equals??'')} onChange={e=>updateNode(selected,{config:{...current.config,equals:e.target.value}})}/></label>{['yes','no'].map(branch=><label key={branch}>{branch==='yes'?'Если да':'Если нет'}<select value={String(current.config[branch]||'')} onChange={e=>updateNode(selected,{config:{...current.config,[branch]:e.target.value}})}><option value="">Выберите шаг</option>{nodes.filter(n=>n.id!==current.id).map(n=><option key={n.id} value={n.id}>{n.title}</option>)}<option value="finish">Завершить</option></select></label>)}</>}
+                {!['finish','condition'].includes(current.kind)&&<label>Следующий шаг<select value={String(current.config.next||'')} onChange={e=>updateNode(selected,{config:{...current.config,next:e.target.value||undefined}})}><option value="">Следующий на холсте</option>{nodes.filter(n=>n.id!==current.id).map(n=><option key={n.id} value={n.id}>{n.title}</option>)}<option value="finish">Завершить</option></select></label>}
+                {['payment','code'].includes(current.kind)&&<label>{current.kind==='payment'?'Ссылка на оплату':'Ссылка на доступ'}<input type="url" value={String(current.config.url||'')} onChange={e=>updateNode(selected,{config:{...current.config,url:e.target.value}})} placeholder="https://"/></label>}
+                {current.kind==='wait'&&<label className="row"><input type="checkbox" checked={!!current.config.cancel_on_reply} onChange={e=>updateNode(selected,{config:{...current.config,cancel_on_reply:e.target.checked}})}/>Прервать паузу при ответе человека</label>}
                 {(editorFocus === 'message' || !kindHasActionDetails(current.kind)) && (
                   <label>
                     Сообщение

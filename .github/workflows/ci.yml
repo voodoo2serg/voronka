@@ -95,7 +95,7 @@ jobs:
           fi
       - run: pip install -r requirements.txt
       - run: alembic upgrade head
-      - run: python -m pytest -q tests/test_operational.py tests/test_crm.py tests/test_vor_ops.py tests/test_telegram_capture.py
+      - run: python -m pytest -q tests/test_operational.py tests/test_crm.py tests/test_vor_ops.py tests/test_telegram_capture.py tests/test_communications_r3.py tests/test_course_workspace_r3.py tests/test_course_certificates_r3.py
   docker:
     runs-on: ubuntu-latest
     steps:
