@@ -467,6 +467,17 @@ def advance(db, run, identity):
                 .where(Identity.contact_id == contact.id, Identity.connection_id == target_cid)
                 .with_for_update()
             )
+            source_connection=db.get(Connection,identity.connection_id)
+            target_connection=db.get(Connection,target_cid)
+            if not target_connection or not target_connection.active or not source_connection or not source_connection.project_id or target_connection.project_id!=source_connection.project_id:
+                target=None
+            elif source_connection.platform==target_connection.platform=='telegram':
+                # Telegram user IDs are global; a separate bot may already know
+                # this person under another native Contact. Reuse only an actual
+                # private dialog, never create one from a channel membership.
+                target=db.scalar(select(Identity).where(Identity.connection_id==target_cid,
+                    Identity.external_user_id==identity.external_user_id,
+                    Identity.chat_id==identity.external_user_id).with_for_update())
             if not target:
                 pause_for_operator(db,run,identity,contact,reason='target_dialog_missing',task_title='Предложите человеку открыть личный диалог с ботом')
                 event(db,'identity.handoff_unavailable',target_cid,contact.id,run.id)
@@ -474,6 +485,7 @@ def advance(db, run, identity):
                 break
             run.identity_id = target.id
             identity = target
+            contact=db.get(Contact,target.contact_id)
             event(db, "run.handoff", target_cid, contact.id, run.id, from_connection=node.get("from") or "")
             run.current = node["next"]
             continue
