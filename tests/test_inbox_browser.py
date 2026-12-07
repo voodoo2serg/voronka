@@ -53,6 +53,32 @@ def test_activity_filters_clients_thread_and_settings(enabled,width,tmp_path):
         assert page.locator('.ab-columns').evaluate('(e)=>e.scrollWidth>e.clientWidth')
         assert not errors;browser.close()
 
+
+def test_close_during_note_save_does_not_reopen_ticket(enabled):
+    from playwright.sync_api import sync_playwright,expect
+    conversation(enabled,count=1)
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_EXECUTABLE_PATH') or None)
+        page=browser.new_page(viewport={'width':1440,'height':1000});serve_app(page,enabled)
+        page.goto('https://crm.test/crm/?breakglass=1#activity');page.locator('.ab-ticket').click()
+        dialog=page.get_by_role('dialog',name='Карточка обращения');pending=[]
+        def hold(route):
+            request=route.request
+            headers={k:v for k,v in request.headers.items() if k.lower() in {'authorization','content-type','cookie'}}
+            response=enabled.client.request(request.method,request.url.split('crm.test',1)[1],headers=headers,content=request.post_data_buffer)
+            pending.append((route,response));page.evaluate('window.__noteResponseHeld=true')
+        page.route('https://crm.test/api/crm/inbox-board/tickets/*/commands',hold)
+        dialog.locator('textarea').fill('Заметка с задержанным ответом')
+        dialog.get_by_role('button',name='Сохранить внутреннюю заметку',exact=True).click()
+        page.wait_for_function('window.__noteResponseHeld===true')
+        dialog.get_by_label('Закрыть обращение',exact=True).click();expect(dialog).to_have_count(0)
+        assert len(pending)==1
+        route,response=pending[0];assert response.status_code==200
+        route.fulfill(status=response.status_code,body=response.content,content_type='application/json')
+        expect(page.locator('.activity-board .ab-controls').get_by_role('button',name='Обновить',exact=True)).to_be_enabled()
+        expect(dialog).to_have_count(0)
+        browser.close()
+
 def test_payment_connection_checks_new_input_and_persists_result(crm,monkeypatch,tmp_path):
     from playwright.sync_api import sync_playwright,expect
     from app import yookassa,payment_vault
