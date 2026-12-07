@@ -29,3 +29,30 @@
 .workspace[data-theme=night] th,.workspace[data-theme=night] .notice{background:#2c414e;color:#f0f3f2}
 .workspace[data-theme=night] .staff-chrome__product,.workspace[data-theme=night] .staff-chrome__meta{color:#f0f3f2!important}
 .workspace-settings>label.row{justify-content:flex-start;gap:10px}
+
+/* Materials share the workspace theme and stay usable inside the picker. */
+.materials-manager{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(280px,1fr);gap:16px;min-width:0}
+.materials-manager .panel{min-width:0}.materials-filters{display:flex;gap:12px;align-items:end;flex-wrap:wrap}.materials-filters label{flex:1;min-width:130px}.materials-filters .material-checkbox{display:flex;align-items:center;gap:6px;flex:0 1 auto}.material-checkbox input{width:auto}
+.material-items{list-style:none;padding:0;margin:18px 0}.material-items li{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--border,#ddd);padding:8px 0}.material-items .selected{background:var(--surface-alt,#f8f3ed)}
+.material-open{display:flex!important;gap:12px;text-align:left!important;align-items:center;flex:1;min-width:0;background:transparent!important;border:0!important}.material-open span{min-width:0}.material-open b,.material-open small{display:block;overflow-wrap:anywhere}.material-open small{color:var(--muted,#667);font-size:12px}
+.material-thumb{width:48px;height:48px;object-fit:cover;border-radius:8px;flex-shrink:0}.material-icon{display:grid;place-items:center;background:var(--surface-alt,#f8f3ed);font-size:26px}.materials-pagination{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.materials-pagination span{margin-right:auto}.material-editor label{display:block;margin-bottom:12px}.material-editor textarea{width:100%;resize:vertical;min-height:180px}.material-history-text{white-space:pre-wrap;overflow-wrap:anywhere}.material-editor details{margin-top:16px}
+@media(max-width:900px){.materials-manager{grid-template-columns:minmax(0,1fr)}.materials-filters label{min-width:100px}}
+
+.campaign-desk{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(240px,1fr);gap:16px}.campaign-desk>.panel{min-width:0}.campaign-review{grid-column:1/-1}.campaign-desk label{display:block;margin:10px 0}.campaign-desk textarea{width:100%;resize:vertical}.campaign-audience,.campaign-list{list-style:none;padding:0;max-height:380px;overflow:auto}.campaign-audience input{width:auto;margin-right:8px}.campaign-list button{display:block;width:100%;text-align:left;margin-bottom:8px}.campaign-list small{display:block}.message-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-width:560px}.campaign-review td{vertical-align:top}.campaign-review small{display:block;max-width:260px;overflow-wrap:anywhere}.campaign-desk summary{cursor:pointer;font-weight:600}
+@media(max-width:900px){.campaign-desk{grid-template-columns:minmax(0,1fr)}.campaign-review{grid-column:auto}}
+
+/* Keep contact selection compact without changing the saved audience. */
+.campaign-audience{max-height:280px;overflow:auto;padding:0;list-style:none}
+.campaign-audience li{padding:9px 0;border-bottom:1px solid var(--border,#dedbd4)}
+.campaign-audience li label{display:grid;grid-template-columns:18px minmax(0,1fr);align-items:center;gap:9px;margin:0}
+.campaign-audience input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:#a34a38}
+.campaign-audience b,.campaign-audience small{display:block;overflow-wrap:anywhere}
+.research-answers{margin:12px 0}.research-answers dt{font-weight:600}.research-answers dd{margin:4px 0 15px;white-space:pre-wrap;overflow-wrap:anywhere}
+
+.course-workspace{margin-top:24px}.course-editor-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}
+.course-editor-tabs [aria-current=page]{border-color:#a34a38;color:#a34a38}
+.course-lesson-cards{display:grid;gap:20px;margin:20px 0}.course-lesson-card{border:1px solid var(--border,#dedbd4);padding:20px;border-radius:12px;min-width:0}
+.course-lesson-card h3{margin:0}.course-publish-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:24px;padding-top:20px;border-top:1px solid var(--border,#dedbd4)}
+.course-media-picker{margin-top:20px}.course-workspace input,.course-workspace textarea,.course-workspace select{max-width:100%}
+.certificate-candidates{max-height:480px;overflow:auto;overscroll-behavior:contain;gap:10px;padding:2px}.certificate-candidates .course-lesson-card{padding:12px;overflow-wrap:anywhere}.course-workspace input[type=checkbox]{display:inline-block;width:16px;height:16px;margin:0 8px 0 0;vertical-align:middle;accent-color:#a34a38}
+@media(max-width:600px){.course-lesson-card{padding:14px}.course-lesson-card>.row{align-items:flex-start;flex-direction:column}}

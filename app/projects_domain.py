@@ -35,6 +35,8 @@ ACTION_NODE_KINDS = (
     "wait",
     "telegram",
     "finish",
+    "condition",
+    "operator_pause",
 )
 
 
@@ -478,56 +480,8 @@ def validate_action_nodes(nodes: list) -> list:
 
 
 def chain_to_funnel_graph(nodes: list) -> dict:
-    """Minimal funnel graph so published ActionChain can ride existing Run/Outbox runtime."""
-    if not nodes:
-        return {"start": "finish", "nodes": {"finish": {"type": "finish", "text": "Готово"}}}
-    graph_nodes: dict = {}
-    start_id = nodes[0]["id"]
-    for idx, node in enumerate(nodes):
-        has_next = idx + 1 < len(nodes)
-        nxt = nodes[idx + 1]["id"] if has_next else "finish"
-        kind = node["kind"]
-        cfg = node.get("config") or {}
-        title = node.get("title") or kind
-        if kind == "finish":
-            entry = {"type": "finish", "text": str(title)[:160]}
-        elif kind == "survey":
-            options = cfg.get("options") if isinstance(cfg.get("options"), list) else ["Да", "Нет"]
-            options = [str(o)[:100] for o in options[:20]] or ["Да", "Нет"]
-            qkey = str(cfg.get("key") or f"q_{node['id']}")[:80]
-            entry = {
-                "type": "survey",
-                "key": qkey,
-                "text": str(cfg.get("question") or title)[:4000],
-                "questions": [
-                    {
-                        "key": qkey,
-                        "text": str(cfg.get("question") or title)[:4000],
-                        "options": options,
-                    }
-                ],
-                "next": nxt,
-            }
-        elif kind == "wait":
-            try:
-                seconds = int(cfg.get("seconds") or 60)
-            except (TypeError, ValueError):
-                seconds = 60
-            entry = {
-                "type": "wait",
-                "seconds": max(1, min(seconds, 2592000)),
-                "next": nxt,
-            }
-        else:
-            # email / telegram / contact / payment / code → text node in runtime
-            text = str(cfg.get("body") or cfg.get("text") or cfg.get("question") or title)
-            entry = {"type": "text", "text": text[:4000], "next": nxt}
-        graph_nodes[node["id"]] = entry
-    # Add terminal «finish» only when referenced by a next pointer.
-    referenced = {entry.get("next") for entry in graph_nodes.values() if isinstance(entry.get("next"), str)}
-    if "finish" in referenced and "finish" not in graph_nodes:
-        graph_nodes["finish"] = {"type": "finish", "text": "Готово"}
-    return {"start": start_id, "nodes": graph_nodes}
+    from app.action_graph import compile_actions
+    return compile_actions(nodes)
 
 
 def get_base_action_chain(db, project_id: str, branch_id: str | None = None):

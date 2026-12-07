@@ -663,6 +663,11 @@ def test_campaign_asset_blocker_without_local_file(crm):
     created = crm.client.post("/api/crm/projects/p/campaigns", json={
         "connection_id": "tg", "title": "Circle", "text": "Hi {name}", "profile_ids": [person["id"]], "asset_id": "circle-1",
     })
+    assert created.status_code==404  # A foreign bot's asset is rejected before drafting.
+    with crm.db.begin() as db:db.get(Asset,'circle-1').connection_ids=['tg']
+    created = crm.client.post("/api/crm/projects/p/campaigns", json={
+        "connection_id": "tg", "title": "Circle", "text": "Hi {name}", "profile_ids": [person["id"]], "asset_id": "circle-1",
+    })
     assert created.status_code == 200
     assert created.json()["report"]["asset_blocker"]
     assert created.json()["report"]["recipients"][0]["eligible"] is False

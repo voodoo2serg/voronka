@@ -38,12 +38,12 @@ def test_activity_filters_clients_thread_and_settings(enabled,width,tmp_path):
         expect(metric('tickets')).to_have_text('3');expect(metric('clients')).to_have_text('2');expect(metric('messages')).to_have_text('101')
         page.get_by_label('Проект доски',exact=True).select_option('p')
         page.get_by_label('Технические события',exact=True).uncheck();expect(metric('tickets')).to_have_text('2')
-        page.get_by_label('Выбор клиентов',exact=True).select_option('one');page.get_by_label('Анна',exact=False).check();expect(metric('clients')).to_have_text('1');expect(metric('messages')).to_have_text('100')
+        page.get_by_label('Выбор клиентов',exact=True).select_option('one');page.get_by_role('radio',name='Анна',exact=False).check();expect(metric('clients')).to_have_text('1');expect(metric('messages')).to_have_text('100')
         page.locator('.ab-ticket').click();dialog=page.get_by_role('dialog',name='Карточка обращения')
         expect(dialog.locator('.ab-message')).to_have_count(50);dialog.get_by_role('button',name='Предыдущие сообщения',exact=True).click();expect(dialog.locator('.ab-message')).to_have_count(100)
         dialog.locator('textarea').fill('Внутренняя заметка — без отправки');dialog.get_by_role('button',name='Сохранить внутреннюю заметку',exact=True).click();expect(dialog.get_by_text('Внутренняя заметка — без отправки',exact=True)).to_be_visible()
         dialog.get_by_label('Закрыть обращение',exact=True).click()
-        page.get_by_label('Выбор клиентов',exact=True).select_option('selected');page.get_by_label('Анна',exact=False).check();page.get_by_label('Илья',exact=False).check();expect(metric('clients')).to_have_text('2')
+        page.get_by_label('Выбор клиентов',exact=True).select_option('selected');page.get_by_role('checkbox',name='Анна',exact=False).check();page.get_by_role('checkbox',name='Илья',exact=False).check();expect(metric('clients')).to_have_text('2')
         page.get_by_label('Выбор клиентов',exact=True).select_option('unassigned');expect(metric('tickets')).to_have_text('0')
         page.get_by_label('Выбор клиентов',exact=True).select_option('all');expect(metric('tickets')).to_have_text('2')
         page.get_by_role('button',name='Настройки обращений',exact=False).click();page.get_by_label('Вид отображения',exact=True).select_option('compact');page.get_by_label('Закрыть настройки тикетов',exact=True).click();expect(page.locator('.view-compact')).to_be_visible()
@@ -52,6 +52,32 @@ def test_activity_filters_clients_thread_and_settings(enabled,width,tmp_path):
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         assert page.locator('.ab-columns').evaluate('(e)=>e.scrollWidth>e.clientWidth')
         assert not errors;browser.close()
+
+
+def test_close_during_note_save_does_not_reopen_ticket(enabled):
+    from playwright.sync_api import sync_playwright,expect
+    conversation(enabled,count=1)
+    with sync_playwright() as p:
+        browser=p.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_EXECUTABLE_PATH') or None)
+        page=browser.new_page(viewport={'width':1440,'height':1000});serve_app(page,enabled)
+        page.goto('https://crm.test/crm/?breakglass=1#activity');page.locator('.ab-ticket').click()
+        dialog=page.get_by_role('dialog',name='Карточка обращения');pending=[]
+        def hold(route):
+            request=route.request
+            headers={k:v for k,v in request.headers.items() if k.lower() in {'authorization','content-type','cookie'}}
+            response=enabled.client.request(request.method,request.url.split('crm.test',1)[1],headers=headers,content=request.post_data_buffer)
+            pending.append((route,response));page.evaluate('window.__noteResponseHeld=true')
+        page.route('https://crm.test/api/crm/inbox-board/tickets/*/commands',hold)
+        dialog.locator('textarea').fill('Заметка с задержанным ответом')
+        dialog.get_by_role('button',name='Сохранить внутреннюю заметку',exact=True).click()
+        page.wait_for_function('window.__noteResponseHeld===true')
+        dialog.get_by_label('Закрыть обращение',exact=True).click();expect(dialog).to_have_count(0)
+        assert len(pending)==1
+        route,response=pending[0];assert response.status_code==200
+        route.fulfill(status=response.status_code,body=response.content,content_type='application/json')
+        expect(page.locator('.activity-board .ab-controls').get_by_role('button',name='Обновить',exact=True)).to_be_enabled()
+        expect(dialog).to_have_count(0)
+        browser.close()
 
 def test_payment_connection_checks_new_input_and_persists_result(crm,monkeypatch,tmp_path):
     from playwright.sync_api import sync_playwright,expect

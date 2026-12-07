@@ -245,9 +245,13 @@ def available_identity(db, profile, connection_id):
             return None, f"Нет согласия на сообщения ({reason})"
     if connection.platform == "email":
         from types import SimpleNamespace
-        if not profile.email or not profile.extra.get("email_allowed"):
+        actual = False
+        if profile.person_id:
+            actual, _ = person_graph.send_allowed(db, person_id=profile.person_id,
+                channel='email', purpose='marketing', connection_id=connection.id, missing_policy='deny')
+        if not profile.email or not (actual or profile.extra.get("email_allowed")):
             return None, "Нет email или не отмечено разрешение на рассылку"
-        return SimpleNamespace(id=None, connection_id=connection.id, chat_id=profile.email), "Email разрешён сотрудником"
+        return SimpleNamespace(id=None, connection_id=connection.id, chat_id=profile.email), "Согласие на email подтверждено" if actual else "Email разрешён сотрудником"
     identity = db.scalar(select(Identity).where(Identity.contact_id == profile.contact_id, Identity.connection_id == connection_id))
     if not identity:
         return None, "Нет подтверждённого диалога с этим подключением"

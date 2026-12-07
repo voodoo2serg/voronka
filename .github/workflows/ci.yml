@@ -17,7 +17,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install media tools
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
             ffmpeg -version | head -n 1
@@ -84,7 +84,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install media tools
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: |
           if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
             ffmpeg -version | head -n 1
@@ -95,7 +95,7 @@ jobs:
           fi
       - run: pip install -r requirements.txt
       - run: alembic upgrade head
-      - run: python -m pytest -q tests/test_operational.py tests/test_crm.py tests/test_vor_ops.py tests/test_telegram_capture.py
+      - run: python -m pytest -q tests/test_operational.py tests/test_crm.py tests/test_vor_ops.py tests/test_telegram_capture.py tests/test_communications_r3.py tests/test_course_workspace_r3.py tests/test_course_certificates_r3.py
   docker:
     runs-on: ubuntu-latest
     steps:

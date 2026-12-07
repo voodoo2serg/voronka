@@ -91,7 +91,7 @@ def test_action_chain_save_publish_dry_run(crm, monkeypatch, tmp_path):
             "name": "Онбординг",
             "nodes": [
                 {"id": "n1", "kind": "email", "title": "Письмо", "config": {"body": "Привет"}, "from_address": "serg@vodopetov.ru"},
-                {"id": "n2", "kind": "payment", "title": "Оплата", "config": {"provider": "robokassa", "tariff_mode": "fixed"}},
+                {"id": "n2", "kind": "payment", "title": "Оплата", "config": {"provider": "robokassa", "tariff_mode": "fixed", "url":"https://solo-pr.ru/pay/fixture"}},
                 {"id": "n3", "kind": "finish", "title": "Финиш", "config": {}},
             ],
         },

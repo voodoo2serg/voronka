@@ -151,7 +151,8 @@ def test_dry_run_uses_vault_smtp_and_bot(crm, monkeypatch):
     body = dry.json()
     assert body["ok"] is True
     assert body["status"] == "ok"
-    assert "Доставлено" in body["status_message"]
+    assert "Принято сервисом" in body["status_message"]
+    assert "Доставлено" not in body["status_message"]
     assert body["report"]["deliveries_ok"] == 2
     assert body["report"]["deliveries_fail"] == 0
 
@@ -351,7 +352,7 @@ def test_frontend_shows_dryrun_status():
     assert "constructor-dryrun-status" in ctor
     assert "status_message" in ctor
     assert "Не доставлено" in ctor
-    assert "Доставлено" in ctor
+    assert "Принято сервисом" in ctor
     assert ctor.count("setDryResult(null)") >= 3  # inputs + chain switch / new
     css = (ROOT / "web/app/globals.css").read_text(encoding="utf-8")
     assert ".constructor-dryrun-status.is-ok" in css

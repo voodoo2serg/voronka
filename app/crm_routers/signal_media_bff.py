@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import Field
+from fastapi.responses import Response
 
 from app import media_bridge
 from app import signal_media
@@ -30,6 +31,8 @@ router = APIRouter()
 
 def _http_from_signal(exc: signal_media.SignalMediaError) -> HTTPException:
     # Reuse Wave B mapping + B-02 create/list codes.
+    if exc.code in {'signal_catalog_failed', 'in_use', 'archived_original'} or exc.status_code in {404, 409}:
+        return HTTPException(exc.status_code or 503, exc.message)
     mapped = media_bridge.bridge_http_error(
         media_bridge.MediaBridgeError(exc.code, exc.message, details=exc.body)
     )
@@ -79,6 +82,78 @@ class MetaCreateBody(Body):
     title: str = Field(default="", max_length=255)
     body_text: str | None = Field(default=None, max_length=100_000)
     brand_id: str | None = Field(default=None, max_length=36)
+
+
+class MaterialEditBody(Body):
+    expected_revision: int = Field(ge=0)
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    body_text: str | None = Field(default=None, max_length=100_000)
+    archive: bool | None = None
+    confirm_in_use: bool = False
+
+
+class MaterialReuseBody(Body):
+    target_project: str = Field(min_length=1, max_length=36)
+    target_brand: str | None = Field(default=None, max_length=36)
+
+
+@router.get('/projects/{pid}/materials')
+def material_catalog(pid: str, q: str = Query(default='', max_length=200),
+        kind: str | None = Query(default=None, max_length=32), archived: bool = False,
+        limit: int = Query(default=50, ge=1, le=200), offset: int = Query(default=0, ge=0), admin=Depends(crm_actor)):
+    with Session() as db:
+        project_access(db, admin, pid)
+    try:
+        return signal_media.catalog_request(pid, params={'q':q, 'kind':kind or '', 'archived':str(archived).lower(), 'limit':limit, 'offset':offset})
+    except signal_media.SignalMediaError as exc:
+        raise _http_from_signal(exc) from exc
+
+
+@router.get('/projects/{pid}/materials/{asset_id}')
+def material_details(pid: str, asset_id: str, admin=Depends(crm_actor)):
+    with Session() as db:
+        project_access(db, admin, pid)
+    try:
+        return signal_media.catalog_request(pid, asset_id=asset_id)
+    except signal_media.SignalMediaError as exc:
+        raise _http_from_signal(exc) from exc
+
+
+@router.get('/projects/{pid}/materials/{asset_id}/content')
+def material_content(pid: str, asset_id: str, profile: str = Query(default='thumb', pattern='^(original|thumb)$'), admin=Depends(crm_actor)):
+    with Session() as db:
+        project_access(db, admin, pid)
+    try:
+        # Exact scoped metadata proof is required before fetching with a service credential.
+        value=signal_media.catalog_request(pid, asset_id=asset_id)
+        if value.get('project_id') != pid or value.get('asset_id') != asset_id:
+            raise HTTPException(404, 'Материал не найден')
+        value=signal_media.fetch_asset_bytes(asset_id, profile=profile)
+    except signal_media.SignalMediaError as exc:
+        raise _http_from_signal(exc) from exc
+    return Response(value.data, media_type=value.content_type,
+        headers={'Cache-Control':'private, no-store', 'X-Content-Type-Options':'nosniff', 'Content-Disposition':'attachment' if profile=='original' else 'inline'})
+
+
+@router.patch('/projects/{pid}/materials/{asset_id}')
+def edit_material(pid: str, asset_id: str, body: MaterialEditBody, admin=Depends(crm_actor)):
+    with Session() as db:
+        project_access(db, admin, pid)
+    try:
+        return signal_media.catalog_request(pid, asset_id=asset_id, operation='edit', payload=body.model_dump(exclude_none=True))
+    except signal_media.SignalMediaError as exc:
+        raise _http_from_signal(exc) from exc
+
+
+@router.post('/projects/{pid}/materials/{asset_id}/reuse')
+def reuse_material(pid: str, asset_id: str, body: MaterialReuseBody, admin=Depends(crm_actor)):
+    with Session() as db:
+        project_access(db, admin, pid);project_access(db, admin, body.target_project)
+    try:
+        return signal_media.catalog_request(pid, asset_id=asset_id, operation='reuse',
+            payload={'source_project':pid, **body.model_dump(exclude_none=True)})
+    except signal_media.SignalMediaError as exc:
+        raise _http_from_signal(exc) from exc
 
 
 @router.get("/projects/{pid}/signal-media")
@@ -158,8 +233,10 @@ async def upload_signal_media(
     """Upload image/file asset or meta-only multipart create for this Project."""
     with Session() as db:
         project_access(db, admin, pid)
-    raw = await file.read() if file is not None else b""
     kind = (content_kind or "").strip().lower()
+    max_bytes=64*1024*1024 if kind=='file' else 8*1024*1024
+    raw = await file.read(max_bytes+1) if file is not None else b""
+    if len(raw)>max_bytes:raise HTTPException(413,'Файл слишком большой: до 64 МБ для учебного файла, до 8 МБ для изображения')
     if not raw:
         try:
             row = signal_media.create_meta_asset(

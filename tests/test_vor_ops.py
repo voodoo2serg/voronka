@@ -131,8 +131,9 @@ def test_channel_dm_and_support_wizards(ops):
         assert len(funnels) >= 2
 
 
-def test_channel_join_handoff_delivers_via_dm_bot(ops):
-    """chat_member join on channel bot → Entry → handoff → Outbox on dm connection."""
+@pytest.mark.parametrize('has_private_dialog',[True,False])
+def test_channel_join_handoff_delivers_via_dm_bot(ops,has_private_dialog):
+    """Channel join can reuse a real private dialog, but cannot create one."""
     from app.db import Entry, Identity, Outbox, Run
     from app.runtime import consume
     from app.channels import normalize
@@ -152,6 +153,10 @@ def test_channel_join_handoff_delivers_via_dm_bot(ops):
                 project_id="p",
             )
         )
+
+    if has_private_dialog:
+        private=normalize('telegram',{'update_id':98,'message':{'message_id':98,'chat':{'id':777,'type':'private'},'from':{'id':777,'first_name':'Ann','is_bot':False},'text':'/start'}})
+        with ops.db.begin() as db:consume(db,db.get(Connection,'dm'),private)
 
     created = ops.client.post(
         "/api/ops/projects/p/wizard/channel-dm",
@@ -187,12 +192,18 @@ def test_channel_join_handoff_delivers_via_dm_bot(ops):
         assert run is not None
         # After handoff, run identity is on DM bot
         identity = db.get(Identity, run.identity_id)
+        if not has_private_dialog:
+            assert identity.connection_id=='tg'
+            assert not list(db.scalars(select(Identity).where(Identity.connection_id=='dm')))
+            assert not list(db.scalars(select(Outbox).where(Outbox.connection_id=='dm')))
+            assert run.status!='delayed'
+            return
         assert identity.connection_id == "dm"
         assert identity.external_user_id == "777"
         # Wait node → delayed (wait_seconds=1)
         assert run.status == "delayed"
         # No premature personal message until timer fires
-        assert not list(db.scalars(select(Outbox).where(Outbox.connection_id == "dm")))
+        assert not list(db.scalars(select(Outbox).where(Outbox.connection_id == "dm",Outbox.run_id==run.id)))
 
 
 def test_portal_csp_allows_inline_scripts(ops):

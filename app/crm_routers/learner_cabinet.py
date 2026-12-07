@@ -24,7 +24,7 @@ async def cabinet(request: Request):
         raise HTTPException(401, "Неверная подпись сайта")
     try:
         body = json.loads(raw)
-        if not isinstance(body, dict) or set(body) - {"identity", "operation", "text", "request_id", "order_id", "kind", "cursor", "message_id"}:
+        if not isinstance(body, dict) or set(body) - {"identity", "operation", "text", "request_id", "order_id", "kind", "cursor", "message_id","course_id","workspace_id","publication_id","lesson_id","asset_id","range","certificate_id"}:
             raise ValueError()
     except (ValueError, TypeError):
         raise HTTPException(422, "Неверный запрос") from None
@@ -34,6 +34,26 @@ async def cabinet(request: Request):
             operation = body.get("operation")
             if operation == "snapshot":
                 return service.snapshot(db, value)
+            if operation in {'certificates','certificate'}:
+                from app.course_certificates import learner_certificates
+                certificate_id=body.get('certificate_id') if operation=='certificate' else None
+                if operation=='certificate' and (not isinstance(certificate_id,str) or len(certificate_id)!=36):raise HTTPException(422,'Выберите сертификат')
+                return learner_certificates(db,value,certificate_id)
+            if operation=='course_materials':
+                from app.course_workspace import learner_materials
+                course_id=body.get('course_id')
+                if not isinstance(course_id,str) or not 1<=len(course_id)<=200:raise HTTPException(422,'Выберите курс')
+                return learner_materials(db,value,course_id)
+            if operation=='course_material':
+                from app.course_workspace import learner_resource,fetch_original
+                from app.private_material_response import private_file
+                for field in ['workspace_id','publication_id','lesson_id','asset_id']:
+                    if not isinstance(body.get(field),str) or not 1<=len(body[field])<=64:raise HTTPException(422,'Проверьте ссылку на материал')
+                byte_range=body.get('range')
+                if byte_range is not None and (not isinstance(byte_range,str) or len(byte_range)>100):raise HTTPException(422,'Неверный диапазон')
+                pid,reference=learner_resource(db,value,body['workspace_id'],body['publication_id'],body['lesson_id'],body['asset_id'])
+                data,mime=fetch_original(pid,reference)
+                return private_file(data,mime,byte_range)
             if operation == "claim_orders":
                 return service.claim_orders(db, value)
             if operation == "message":

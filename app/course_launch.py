@@ -1,5 +1,7 @@
 """Payment-first course mail and certificate policy over existing CRM records."""
 import hashlib
+import copy
+from decimal import Decimal
 from datetime import timezone
 from fastapi import HTTPException
 from sqlalchemy import select,func
@@ -41,9 +43,24 @@ def eligible(db,email):
     return found
 
 def certificate_public(row):
-    return {k:row.payload[k] for k in ('certificate_id','number','full_name','course_id','course_title','issued_at')}
+    result={k:row.payload[k] for k in ('certificate_id','number','full_name','course_id','course_title','issued_at')}
+    selected=(row.payload.get('template_snapshot') or {}).get('definition')
+    if selected:
+        result['template']={k:selected.get(k) for k in ['headline','hours']}
+        if result['template']['hours'] is not None:result['template']['hours']=format(Decimal(str(result['template']['hours'])).normalize(),'f')
+        result['template']['has_background']=bool(selected.get('background'))
+        result['template']['render_version']='certificate-pdf/2'
+    if row.payload.get('grade') is not None:result['grade']=row.payload['grade']
+    return result
 
-def issue(db,email,course_id,full_name):
+
+def certificate_available(db,row):
+    if row.state!='issued':return False
+    if row.payload.get('completion_basis')=='staff_confirmation':return True
+    return any(profile.person_id==row.payload.get('person_id') and grant.resource==row.payload.get('course_id')
+        for profile,order,grant in eligible(db,row.payload.get('email','')))
+
+def issue(db,email,course_id,full_name,*,template=None,grade=None,actor_id=None):
     candidates=[x for x in eligible(db,email) if x[2].resource==course_id]
     persons={p.person_id for p,o,g in candidates}
     if not candidates:raise HTTPException(403,'Сертификат пока недоступен: проверьте окончание курса и право выдачи у организатора')
@@ -61,15 +78,39 @@ def issue(db,email,course_id,full_name):
     if prior:
         if prior.payload['full_name']!=full_name:raise HTTPException(409,'Сертификат уже выдан с другим ФИО. Исправление оформляет организатор с сохранением истории')
         return prior
+    if template is None:
+        from app.learning_workspace_models import CourseWorkspace,CoursePublication
+        workspace=db.scalar(select(CourseWorkspace).where(CourseWorkspace.project_id==order.project_id,CourseWorkspace.course_id==course_id))
+        publication=db.get(CoursePublication,workspace.published_id) if workspace and workspace.published_id else None
+        if publication and publication.content.get('templates'):
+            from app.course_workspace import digest
+            if publication.sha256!=digest(publication.content):raise HTTPException(503,'Не удалось проверить шаблон сертификата')
+            definition=publication.content['templates'][0]
+            template={'publication_id':publication.id,'template_id':definition['id'],'definition':definition}
+    return create_certificate(db,profile,course_id,full_name,email=email,
+        course_title=str((order.snapshot or {}).get('name') or 'Курс'),order_id=order.id,
+        template=template,grade=grade,actor_id=actor_id,basis='native_order')
+
+
+def create_certificate(db,profile,course_id,full_name,*,email,course_title,order_id=None,template=None,grade=None,actor_id=None,basis='staff_confirmation'):
+    if not profile.person_id:raise HTTPException(409,'Сначала свяжите участника с карточкой человека')
+    if not db.scalar(select(Person).where(Person.id==profile.person_id).with_for_update()):raise HTTPException(404,'Человек не найден')
+    key='certificate:'+hashlib.sha256((profile.person_id+':'+course_id).encode()).hexdigest()
+    prior=db.scalar(select(IntegrationInbox).where(IntegrationInbox.source=='certificates',IntegrationInbox.event_key==key))
+    if prior:
+        if prior.payload['full_name']!=full_name:raise HTTPException(409,'Сертификат уже выдан с другим ФИО. Исправление оформляется отдельно.')
+        return prior
     ident=uid();issued=now().isoformat()
     row=IntegrationInbox(id=ident,source='certificates',event_key=key,kind='certificate.issued',state='issued',
-        profile_id=profile.id,correlation_id=order.id,payload={'certificate_id':ident,'number':'SOLO-'+ident[:8].upper(),
-            'person_id':profile.person_id,'project_id':order.project_id,'email':email,
-            'full_name':full_name,'course_id':course_id,'course_title':str((order.snapshot or {}).get('name') or 'Курс'),
-            'issued_at':issued,'order_id':order.id})
+        profile_id=profile.id,correlation_id=order_id,payload={'certificate_id':ident,'number':'SOLO-'+ident[:8].upper(),
+            'person_id':profile.person_id,'project_id':profile.project_id,'email':email,
+            'full_name':full_name,'course_id':course_id,'course_title':((template or {}).get('definition') or {}).get('course_title') or course_title,
+            'issued_at':issued,'order_id':order_id,'completion_basis':basis,'actor_id':actor_id,
+            **({'template_snapshot':copy.deepcopy(template)} if template else {}),
+            **({'grade':grade,'grade_source':'staff'} if grade is not None else {})})
     db.add(row);db.flush()
     from app.person_graph import record_interaction
-    record_interaction(db,person_id=profile.person_id,project_id=order.project_id,kind='certificate.issued',direction='system',channel='document',
+    record_interaction(db,person_id=profile.person_id,project_id=profile.project_id,kind='certificate.issued',direction='system',channel='document',
         source_service='solo_pr',external_event_key='certificate:'+ident,payload=certificate_public(row))
     return row
 

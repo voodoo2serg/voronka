@@ -526,6 +526,7 @@ def attach_media_ref(pid: str, person_id: str, body: SoftMediaAttachBody, admin=
 
     with Session.begin() as db:
         person = _person_acl(db, admin, person_id, pid)
+        _scoped_signal_asset(pid, body.signal_asset_id)
         voronka_id = None
         if body.ensure_delivery:
             if not body.connection_ids:
@@ -587,6 +588,19 @@ def attach_media_ref(pid: str, person_id: str, body: SoftMediaAttachBody, admin=
         }
 
 
+def _scoped_signal_asset(pid: str, asset_id: str):
+    from app import signal_media
+    from app.crm_routers.signal_media_bff import _http_from_signal
+
+    try:
+        asset = signal_media.catalog_request(pid, asset_id=asset_id)
+    except signal_media.SignalMediaError as exc:
+        raise _http_from_signal(exc) from exc
+    if asset.get('project_id') != pid or asset.get('asset_id') != asset_id:
+        raise HTTPException(404, 'Материал не найден')
+    return asset
+
+
 @router.get("/projects/{pid}/media/signal/{signal_asset_id}/content")
 def signal_media_content(pid: str, signal_asset_id: str, admin=Depends(crm_actor)):
     """Staff fetch-by-asset_id proxy (Registry preferred / Signal internal fallback)."""
@@ -597,6 +611,7 @@ def signal_media_content(pid: str, signal_asset_id: str, admin=Depends(crm_actor
 
     with Session() as db:
         project_access(db, admin, pid)
+    _scoped_signal_asset(pid, signal_asset_id)
     try:
         fetched = signal_media.fetch_asset_bytes(signal_asset_id)
     except signal_media.SignalMediaError as exc:

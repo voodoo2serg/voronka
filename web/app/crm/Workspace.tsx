@@ -1,10 +1,13 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {workspaceGroups,workspaceGroup,workspaceSectionLabels,staffSectionAllowed,workspaceLocation} from './workspace-navigation';
 import {WorkspaceSummary} from './components/WorkspaceSummary';
 import {WorkspaceSettings} from './sections/WorkspaceSettings';
+import {ResearchDesk} from './sections/ResearchDesk';
+import {CampaignDesk} from './sections/CampaignDesk';
 import {WorkspacePeople} from './sections/WorkspacePeople';
+import {mayNavigate} from './useUnsavedChanges';
 import './workspace.css';
 import { createCrmApi } from './api';
 import { FormModal } from './components/FormModal';
@@ -29,6 +32,7 @@ import { MediaLibrarySection } from './sections/MediaLibrarySection';
 import { PaymentsSection } from './sections/PaymentsSection';
 import { PriceListSection } from './sections/PriceListSection';
 import { ProjectCoursesPanel } from './sections/ProjectCoursesPanel';
+import {CourseWorkspaceDesk} from './sections/CourseWorkspaceDesk';
 import { ProjectSalesDashboard } from './sections/ProjectSalesDashboard';
 import { ProjectsBoardSection } from './sections/ProjectsBoardSection';
 import { SalesRunbookPanel } from './sections/SalesRunbookPanel';
@@ -81,6 +85,7 @@ export default function Workspace() {
   const [importBatchFilter,setImportBatchFilter]=useState(''),[importBatches,setImportBatches]=useState<Row[]>([]);
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<string[]>([]);
+  const campaignSelection=useRef<{project:string;ids:string[]}|null>(null);
   const [detail, setDetail] = useState<Row | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -118,13 +123,13 @@ export default function Workspace() {
   });
   const [periodTo, setPeriodTo] = useState(() => new Date().toISOString().slice(0, 10));
 
-  const api = createCrmApi(
+  const api = useMemo(() => createCrmApi(
     () => token,
     () => {
       setToken('');
       setMe(null);
     },
-  );
+  ),[token]);
 
   async function reloadWorkspacePrefs(){
     const epoch=wsEpoch.current;
@@ -322,6 +327,7 @@ export default function Workspace() {
   }
 
   function goSection(id: string) {
+    if(id!==section&&!mayNavigate())return false;
     setMobileMenuOpen(false);
     setSection(id);
     drawerVersion.current++;setDetail(null);
@@ -329,6 +335,7 @@ export default function Workspace() {
     // Project selection changes only through an explicit project choice.
     const q=new URLSearchParams(window.location.search);for(const k of ['node','asset_id','content_kind','chain','section'])q.delete(k);window.history.replaceState({},'',window.location.pathname+(q.size?'?'+q:'')+window.location.hash);
     writeHash(sectionHash(id));if(id==='activity'&&section==='activity')window.dispatchEvent(new HashChangeEvent('hashchange'));
+    return true;
   }
 
   useEffect(() => {
@@ -420,7 +427,7 @@ export default function Workspace() {
     if (!me) return;
     loadVersion.current++;drawerVersion.current++;setDashboard(null);setOverview({});setMediaAssets([]);setProducts([]);setCampaigns([]);
     setDetail(null);
-    setSelected([]);
+    if(campaignSelection.current?.project===pid){setSelected(campaignSelection.current.ids);campaignSelection.current=null;}else setSelected([]);
     setPreview(null);
     setContacts([]);
     setDeals([]);
@@ -471,6 +478,7 @@ export default function Workspace() {
   }
 
   function openProject(id: string) {
+    if(!mayNavigate())return;
     setOffset(0);
     setDealOffset(0);
     setPid(id);
@@ -480,6 +488,7 @@ export default function Workspace() {
 
   /** B-01 / CART-01: «Запустить цепочку» / #today → full-page Action Constructor (project pick if none). */
   function goToday() {
+    if(!mayNavigate())return;
     setSection('chains');
     setDetail(null);
     setError('');
@@ -824,51 +833,24 @@ export default function Workspace() {
     setMapping(p.mapping || {});
   }
 
-  function campaignForm() {
-    const assetOptions: [string, string][] = [
-      ['', 'Только текст'],
-      ...mediaAssets.map((a: Row): [string, string] => [
-        String(a.id),
-        `${a.kind} · ${a.name}${a.blocker ? ' · БЛОКЕР' : ''}`,
-      ]),
-    ];
-    setForm({
-      title: 'Приветственная кампания',
-      fields: [
-        { key: 'title', label: 'Название', required: true },
-        {
-          key: 'connection_id',
-          label: 'Подключение',
-          type: 'select',
-          options: (overview.connections || []).map((c: Row) => {
-            const vn = c.capabilities?.video_note;
-            const note = vn && !vn.available ? ' · video_note недоступно' : '';
-            return [c.id, `${c.name} · ${c.platform}${note}`];
-          }),
-          required: true,
-        },
-        { key: 'text', label: 'Сообщение, {name} — имя клиента', type: 'textarea', required: true },
-        {
-          key: 'asset_id',
-          label: 'Медиа (кружок/видео из медиабанка)',
-          type: 'select',
-          options: assetOptions,
-        },
-      ],
-      save: async (v) => {
-        const payload = { ...v, profile_ids: selected, asset_id: v.asset_id || null };
-        const c = await api(`/projects/${pid}/campaigns`, 'POST', payload);
-        const blocker = c.report?.asset_blocker;
-        setNotice(
-          blocker
-            ? `Черновик создан, но медиа заблокировано: ${blocker}`
-            : `Черновик создан. Доступных диалогов: ${c.report.recipients.filter((r: Row) => r.eligible).length} из ${selected.length}. Импортированные ID не активируются автоматически.`,
-        );
-        setSection('campaigns');
-        await load();
-      },
-    });
-  }
+  const [assistantProposal,setAssistantProposal]=useState<Row|null>(null);
+  const assistantScope=useRef(pid);assistantScope.current=pid;
+  useEffect(()=>{
+    const handler=(event:Event)=>{const proposal=(event as CustomEvent).detail as Row;
+      if(!proposal||proposal.scope_id!==pid||!pid)return;
+      const notify=(result:Row)=>window.dispatchEvent(new CustomEvent('solo-workspace-action-result',{detail:{...result,request_id:proposal.request_id}}));
+      void act(async()=>{try{
+        const matches=(overview.connections||[]).filter((c:Row)=>c.active&&c.role!=='channel'&&c.platform===proposal.channel);
+        const result=await api(`/projects/${pid}/assistant/prepare-campaign`,'POST',{request_id:proposal.request_id,title:proposal.title,text:proposal.text,profile_ids:selected,connection_id:matches.length===1?matches[0].id:null});
+        notify({...result,message:result.state==='needs_input'?result.missing.map((m:Row)=>m.label).join('. '):undefined});
+        if(assistantScope.current!==pid)return;
+        setAssistantProposal({...proposal,preparedId:result.object?.id});goSection('campaigns');
+        setNotice(result.state==='prepared'?'Помощник сохранил черновик. Отправка ещё не запускалась.':result.missing.map((m:Row)=>m.label).join('. '));
+      }catch(e){notify({state:'failed',message:e instanceof Error?e.message:'Действие не выполнено'});throw e}});
+    };
+    window.addEventListener('solo-workspace-prepare-campaign',handler);return()=>window.removeEventListener('solo-workspace-prepare-campaign',handler);
+  },[pid,selected.join(','),overview.connections,api]);
+  function campaignForm() {goSection('campaigns');}
 
   if (!ready || !sessionChecked) return <main className="loading">Загрузка рабочего кабинета…</main>;
   if (!me)
@@ -901,6 +883,7 @@ export default function Workspace() {
             aria-label="Проект"
             value={pid}
             onChange={(e) => {
+              if(!mayNavigate()){e.target.value=pid;return;}
               setOffset(0);
               setDealOffset(0);
               const next = e.target.value;
@@ -1011,7 +994,7 @@ export default function Workspace() {
 
         </header>
         <main className="content">
-          {wsPrefs.dashboard&&<WorkspaceSummary api={api} pid={pid} onNavigate={(target,filter)=>{goSection(target);if(filter){const q=new URLSearchParams({project:pid,period:filter==='reply'?'all':'day'});if(filter==='reply')q.set('state','reply');writeHash('#activity?'+q.toString());window.dispatchEvent(new HashChangeEvent('hashchange'));}}}/>}
+          {wsPrefs.dashboard&&<WorkspaceSummary api={api} pid={pid} onNavigate={(target,filter)=>{if(goSection(target)===false)return;if(filter){const q=new URLSearchParams({project:pid,period:filter==='reply'?'all':'day'});if(filter==='reply')q.set('state','reply');writeHash('#activity?'+q.toString());window.dispatchEvent(new HashChangeEvent('hashchange'));}}}/>}
           <nav className="workspace-subnav" aria-label="Подразделы">{workspaceGroup(section).sections.filter(id=>staffSectionAllowed(id,me.role)).map(id=><button type="button" key={id} aria-current={section===id?'page':undefined} onClick={()=>goSection(id)}>{workspaceSectionLabels[id]}</button>)}</nav>
           <div className="page-heading">
             <div>
@@ -1085,7 +1068,7 @@ export default function Workspace() {
           )}
           <>
               {section === 'workspace-settings'&&<WorkspaceSettings value={wsPrefs} busy={wsSaving||!wsReady} error={wsError} onChange={saveWorkspacePrefs} onReload={()=>void reloadWorkspacePrefs()} admin={me.role==='owner'}/>}
-              {section === 'contacts'&&!pid&&<WorkspacePeople api={api} projects={me.projects||[]} onOpen={id=>void act(()=>showContact(id))} onProject={openProject}/>}
+              {section === 'contacts'&&!pid&&<WorkspacePeople api={api} projects={me.projects||[]} onOpen={id=>void act(()=>showContact(id))} onProject={openProject} onCompose={(project,ids)=>{campaignSelection.current={project,ids};if(project===pid)setSelected(ids);setPid(project);setSection('campaigns');writeHash('#campaigns',project)}}/>}
               {section === 'activity' && <ActivityBoard api={api} me={me} projectId={pid}/>}
               {section==='texts'&&<section className="panel"><h2>Тексты проекта</h2><p>Откройте редактор, чтобы продолжить текст или создать новый.</p><a className="primary" href={'https://signal.vodopetov.ru/app/?view=content&project='+encodeURIComponent(pid)+'&return_to='+encodeURIComponent('https://crm.solo-pr.ru/crm/?project='+encodeURIComponent(pid)+'#texts')} target="_blank" rel="noreferrer">Открыть редактор текстов ↗</a></section>}
               {section === 'backups' && me.role==='owner' && <BackupSettings api={api}/>}
@@ -1129,6 +1112,7 @@ export default function Workspace() {
                       }
                     />
                   )}
+<CourseWorkspaceDesk key={pid} api={api} pid={pid} courses={Array.isArray(dashboard?.courses)?dashboard.courses:[]} busy={busy} onBusy={act} onNotice={setNotice} canEdit={me.role==='owner'||me.role==='editor'}/>
 <div className="project-actions"><button onClick={()=>goSection('readiness')}>Подготовка курса</button><a href="https://solo-pr.ru/account" target="_blank" rel="noreferrer">Мой кабинет слушателя ↗</a></div></>}
               {section === 'home' && (
                 <ProjectsBoardSection
@@ -1963,124 +1947,8 @@ export default function Workspace() {
                   onLoad={() => void act(() => loadAnalytics())}
                 />
               )}
-              {section === 'campaigns' && (
-                <section className="panel">
-                  <div className="panel-title">
-                    <h2>Рассылки / Email</h2>
-                    <a href={voronkaOpsHref({ section: 'bots' })} target="_blank" rel="noreferrer">
-                      Мессенджер-blasts → Боты / Ops ↗
-                    </a>
-                  </div>
-                  {mailStatus && (
-                    <div className="direction" style={{ marginBottom: 12 }}>
-                      <div>
-                        <b>Почта Почта</b>
-                        <small>
-                          Почта/домен: {mailStatus.smtp_configured ? 'настроен' : 'не настроен'} · секреты скрыты · {mailStatus.domain_note}
-                        </small>
-                      </div>
-                      <a href={mailStatus.webmail_url || 'https://mail.vodopetov.ru/webmail/'} target="_blank" rel="noreferrer">
-                        Webmail ↗
-                      </a>
-                    </div>
-                  )}
-                  <p className="muted">
-                    Канал email — через Почта Outbox. Текст или кружок из медиабанка для мессенджеров. Импорт контакта не подтверждает отправку.
-                  </p>
-                  {mediaAssets.length > 0 && (
-                    <p className="fine">
-                      Медиа для рассылки: {mediaAssets.filter((a) => !a.blocker).length} готовы,{' '}
-                      {mediaAssets.filter((a) => a.blocker).length} с блокером.
-                    </p>
-                  )}
-                  {campaigns.map((c) => (
-                    <article className="campaign" key={c.id}>
-                      <div className="row">
-                        <h3>{c.title}</h3>
-                        <span className="badge">{stateNames[c.state]}</span>
-                        {c.asset_id && <span className="tag">media</span>}
-                      </div>
-                      <p>{c.text}</p>
-                      {c.report?.asset_blocker && <p className="fine">Блокер медиа: {c.report.asset_blocker}</p>}
-                      <p className="fine">
-                        {JSON.stringify(c.delivery)} {c.report?.excluded?.length ? `Исключено: ${c.report.excluded.length}` : ''}
-                      </p>
-                      {c.problems?.length > 0 && (
-                        <p className="fine">Проблемы доставки: {c.problems.length} (retry только с подтверждением риска дубликата)</p>
-                      )}
-                      {c.report?.recipients && (
-                        <p className="fine">
-                          Доступных диалогов: {c.report.recipients.filter((r: Row) => r.eligible).length} / {c.profile_ids.length}
-                        </p>
-                      )}
-                      <div className="row">
-                        {c.state === 'draft' && (
-                          <>
-                            <button
-                              onClick={() =>
-                                void act(async () => {
-                                  const r = await api('/campaigns/' + c.id + '/preflight', 'POST');
-                                  setNotice(r.ready ? 'Preflight OK' : `Preflight: ${r.asset_blocker || 'есть исключения'}`);
-                                })
-                              }
-                            >
-                              Preflight
-                            </button>
-                            <button
-                              className="primary"
-                              onClick={() =>
-                                void act(async () => {
-                                  await api('/campaigns/' + c.id + '/launch', 'POST');
-                                  await load();
-                                })
-                              }
-                            >
-                              Запустить отправку
-                            </button>
-                          </>
-                        )}
-                        {['queued', 'paused'].includes(c.state) && (
-                          <button
-                            onClick={() =>
-                              void act(async () => {
-                                await api('/campaigns/' + c.id + '/control', 'POST', { action: c.state === 'paused' ? 'resume' : 'pause' });
-                                await load();
-                              })
-                            }
-                          >
-                            {c.state === 'paused' ? 'Продолжить' : 'Пауза'}
-                          </button>
-                        )}
-                        {c.problems?.length > 0 && (
-                          <button
-                            onClick={() =>
-                              void act(async () => {
-                                await api('/campaigns/' + c.id + '/retry', 'POST', { acknowledge_duplicate_risk: true });
-                                await load();
-                              })
-                            }
-                          >
-                            Retry failed
-                          </button>
-                        )}
-                        {c.state !== 'cancelled' && (
-                          <button
-                            onClick={() =>
-                              void act(async () => {
-                                await api('/campaigns/' + c.id + '/cancel', 'POST');
-                                await load();
-                              })
-                            }
-                          >
-                            Остановить
-                          </button>
-                        )}
-                      </div>
-                    </article>
-                  ))}
-                  {!campaigns.length && <div className="empty">Кампаний пока нет</div>}
-                </section>
-              )}
+              {section === 'research' && <ResearchDesk key={pid} api={api} pid={pid} onBusy={act} onCompose={ids=>{setSelected(ids);goSection('campaigns')}}/>}
+              {section === 'campaigns' && <CampaignDesk key={pid} api={api} pid={pid} connections={overview.connections||[]} initialProfileIds={selected} proposal={assistantProposal} onAudienceChange={setSelected} busy={busy} onBusy={act} onNotice={setNotice} onOpenPerson={id=>void act(()=>showContact(id))}/>}
               {section === 'imports' && (
                 <div className="import-layout">
                   <section className="panel">
