@@ -1158,6 +1158,8 @@ def m2m_signal_media_content(
 
 
 class M2MSendPolicyCheck(Body):
+    diagnostic_id: str | None = Field(default=None, pattern=r"^[0-9a-f-]{36}$")
+    diagnostic_event: str | None = None
     channel: str = Field(min_length=1, max_length=30)
     purpose: str = Field(default="marketing", max_length=40)
     person_id: str | None = None
@@ -1323,9 +1325,39 @@ async def m2m_communications_ingest(
     with Session.begin() as db:
         if not db.get(Project, pid):
             raise HTTPException(404, "Проект не найден")
-        person_id, contact_point_id = _resolve_person_for_project(
-            db, pid, person_id=body.person_id, email=body.email, ensure=True
-        )
+        if body.kind in {"prisma7.email_confirmation", "prisma7.report_ready"}:
+            from app.crm_models import PersonLink, Interaction, ContactPoint
+            from app.privacy_guard import assert_allowed
+            from app.crm_service import normalize_email
+            import re
+            kind = "verify_email" if body.kind == "prisma7.email_confirmation" else "email_report"
+            match = re.fullmatch(
+                r"ce:solo_pr:p7:" + kind + r":([0-9a-f-]{36})(?::[0-9a-f]{32})?",
+                communication_key,
+            )
+            if not match or not body.email:
+                raise HTTPException(422, "Invalid diagnostic history identity")
+            diagnostic_id = match.group(1)
+            native = "prisma7:" + diagnostic_id
+            normalized = normalize_email(body.email)
+            assert_allowed(db, email=normalized, subject=native)
+            link = db.scalar(select(PersonLink).where(
+                PersonLink.service == "solo_pr", PersonLink.native_id == native))
+            completed = db.scalar(select(Interaction).where(
+                Interaction.source_service == "solo_pr",
+                Interaction.external_event_key == "prisma7.completed:" + diagnostic_id))
+            if not link or not completed or completed.project_id != pid or completed.person_id != link.person_id:
+                raise HTTPException(422, "Diagnostic history project mismatch")
+            point = db.scalar(select(ContactPoint).where(
+                ContactPoint.person_id == link.person_id, ContactPoint.channel == "email",
+                ContactPoint.address_hash == graph.address_hash("email", normalized)))
+            if not point:
+                raise HTTPException(422, "Diagnostic history recipient mismatch")
+            person_id, contact_point_id = link.person_id, point.id
+        else:
+            person_id, contact_point_id = _resolve_person_for_project(
+                db, pid, person_id=body.person_id, email=body.email, ensure=True
+            )
 
         inbox_key = f"communication.ingest:{communication_key}"
         inbox = db.scalar(
@@ -1450,6 +1482,57 @@ def m2m_send_policy_check(
     if body.missing_policy not in {"soft_allow", "deny"}:
         raise HTTPException(422, "Неизвестный missing_policy")
     with Session() as db:
+        if body.diagnostic_id or body.diagnostic_event:
+            from app.crm_models import Consent, IntegrationInbox, Interaction, PersonLink
+            from app.privacy_guard import assert_allowed
+            if (not body.diagnostic_id or body.diagnostic_event not in {
+                "prisma7.email_confirmation", "prisma7.report_ready"
+            } or body.channel != "email" or body.purpose != "transactional"
+                or not body.email or body.person_id or body.contact_point_id):
+                raise HTTPException(422, "Invalid diagnostic delivery")
+            native = "prisma7:" + body.diagnostic_id
+            normalized = normalize_email(body.email)
+            assert_allowed(db, email=normalized, subject=native)
+            link = db.scalar(select(PersonLink).where(
+                PersonLink.service == "solo_pr", PersonLink.native_id == native))
+            completed = db.scalar(select(Interaction).where(
+                Interaction.source_service == "solo_pr",
+                Interaction.external_event_key == "prisma7.completed:" + body.diagnostic_id))
+            deleted = db.scalar(select(IntegrationInbox).where(
+                IntegrationInbox.source == "solo_pr_prisma7",
+                IntegrationInbox.event_key == "prisma7.deleted:" + body.diagnostic_id))
+            allowed, reason = False, "diagnostic_not_allowed"
+            if link and completed and not deleted and completed.project_id == pid and completed.person_id == link.person_id:
+                digest = graph.address_hash("email", normalized)
+                points = list(db.scalars(select(ContactPoint).where(
+                    ContactPoint.person_id == link.person_id,
+                    ContactPoint.channel == "email", ContactPoint.address_hash == digest)))
+                if len(points) == 1:
+                    point = points[0]
+                    denied = db.scalar(select(Consent.id).join(ContactPoint,
+                        Consent.contact_point_id == ContactPoint.id).where(
+                        ContactPoint.channel == "email", ContactPoint.address_hash == digest,
+                        Consent.purpose.in_(["service", "transactional"]),
+                        Consent.status.in_(["denied", "revoked"])).limit(1))
+                    receipt = (completed.payload or {}).get("consent_receipt") or {}
+                    verified = db.scalar(select(Interaction).where(
+                        Interaction.source_service == "solo_pr",
+                        Interaction.external_event_key == "prisma7.verified:" + body.diagnostic_id,
+                        Interaction.person_id == link.person_id,
+                        Interaction.project_id == pid))
+                    if not denied and point.reachable and receipt.get("processing") is True:
+                        if body.diagnostic_event == "prisma7.email_confirmation":
+                            allowed, reason = not bool(verified), "ok" if not verified else "already_verified"
+                        elif point.verified and verified:
+                            grant = db.scalar(select(Consent.id).where(
+                                Consent.contact_point_id == point.id, Consent.purpose == "service",
+                                Consent.status == "granted"))
+                            allowed, reason = bool(grant), "ok" if grant else "service_consent_missing"
+            _m2m_audit(db, principal, "send_policy.check", project_id=pid,
+                       person_id=link.person_id if link else None, allowed=allowed, reason=reason)
+            db.commit()
+            return {"allowed": allowed, "reason": reason, "project_id": pid,
+                    "person_id": link.person_id if link else None, "sor": "voronka"}
         person_id = body.person_id
         contact_point_id = body.contact_point_id
         if contact_point_id:
