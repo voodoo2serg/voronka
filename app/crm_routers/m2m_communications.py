@@ -1325,9 +1325,39 @@ async def m2m_communications_ingest(
     with Session.begin() as db:
         if not db.get(Project, pid):
             raise HTTPException(404, "Проект не найден")
-        person_id, contact_point_id = _resolve_person_for_project(
-            db, pid, person_id=body.person_id, email=body.email, ensure=True
-        )
+        if body.kind in {"prisma7.email_confirmation", "prisma7.report_ready"}:
+            from app.crm_models import PersonLink, Interaction, ContactPoint
+            from app.privacy_guard import assert_allowed
+            from app.crm_service import normalize_email
+            import re
+            kind = "verify_email" if body.kind == "prisma7.email_confirmation" else "email_report"
+            match = re.fullmatch(
+                r"ce:solo_pr:p7:" + kind + r":([0-9a-f-]{36})(?::[0-9a-f]{32})?",
+                communication_key,
+            )
+            if not match or not body.email:
+                raise HTTPException(422, "Invalid diagnostic history identity")
+            diagnostic_id = match.group(1)
+            native = "prisma7:" + diagnostic_id
+            normalized = normalize_email(body.email)
+            assert_allowed(db, email=normalized, subject=native)
+            link = db.scalar(select(PersonLink).where(
+                PersonLink.service == "solo_pr", PersonLink.native_id == native))
+            completed = db.scalar(select(Interaction).where(
+                Interaction.source_service == "solo_pr",
+                Interaction.external_event_key == "prisma7.completed:" + diagnostic_id))
+            if not link or not completed or completed.project_id != pid or completed.person_id != link.person_id:
+                raise HTTPException(422, "Diagnostic history project mismatch")
+            point = db.scalar(select(ContactPoint).where(
+                ContactPoint.person_id == link.person_id, ContactPoint.channel == "email",
+                ContactPoint.address_hash == graph.address_hash("email", normalized)))
+            if not point:
+                raise HTTPException(422, "Diagnostic history recipient mismatch")
+            person_id, contact_point_id = link.person_id, point.id
+        else:
+            person_id, contact_point_id = _resolve_person_for_project(
+                db, pid, person_id=body.person_id, email=body.email, ensure=True
+            )
 
         inbox_key = f"communication.ingest:{communication_key}"
         inbox = db.scalar(
