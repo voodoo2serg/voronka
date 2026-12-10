@@ -1,0 +1,102 @@
+import hashlib
+import hmac
+import json
+import secrets
+import time
+import uuid
+
+import pytest
+from sqlalchemy import select
+from test_crm import crm  # noqa: F401
+from test_operational import system  # noqa: F401
+from app.crm_models import Consent, ContactPoint, Interaction, Person, Profile
+from app.db import Project
+
+PROJECT = "11111111-1111-1111-1111-111111111111"
+PATH = "/api/crm/integrations/solo_pr/prisma_ai"
+SECRET = "prisma-ai-ci-fixture-secret-32-bytes"
+
+@pytest.fixture
+def diagnostic(crm, monkeypatch):
+    from app.crm_routers import diagnostics
+    monkeypatch.setattr(diagnostics, "Session", crm.db)
+    monkeypatch.setenv("PRISMA_AI_ENABLED", "1")
+    monkeypatch.setenv("PRISMA_AI_CRM_SECRET", SECRET)
+    monkeypatch.setenv("PRISMA_AI_PROJECT_IDS", PROJECT)
+    monkeypatch.setenv("PRISMA7_PROJECT_IDS", "")
+    with crm.db.begin() as db:
+        db.add(Project(id=PROJECT, name="PRISMA AI", goal="Test"))
+    return crm
+
+def completion(marketing=False):
+    identity = str(uuid.uuid4())
+    processing, ads = "Save and deliver report", "Optional newsletter"
+    return dict(kind="prisma_ai.completed", event_id="prisma_ai.completed:"+identity,
+                diagnostic_id=identity, project_id=PROJECT, methodology_version="prizma-ai/3",
+                completed_at="2026-12-10T12:00:00Z",
+                contact=dict(name="Guest", email="guest@example.invalid"),
+                consents=dict(processing=True, marketing=marketing, version="prisma-ai-delivery-1",
+                    processing_text=processing, marketing_text=ads,
+                    processing_text_hash=hashlib.sha256(processing.encode()).hexdigest(),
+                    marketing_text_hash=hashlib.sha256(ads.encode()).hexdigest(),
+                    received_at="2026-12-10T12:00:00Z"))
+
+def event(payload, kind, **kwargs):
+    return dict(kind=kind, event_id=kind+":"+payload["diagnostic_id"],
+                diagnostic_id=payload["diagnostic_id"], project_id=payload["project_id"], **kwargs)
+
+def wire(value):
+    raw = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+    ts, nonce = str(int(time.time())), secrets.token_hex(24)
+    message = "\n".join(["v1", ts, nonce, "POST", PATH, hashlib.sha256(raw).hexdigest()])
+    return raw, {"content-type": "application/json", "x-prisma-timestamp": ts,
+                 "x-prisma-nonce": nonce, "x-prisma-signature": hmac.new(SECRET.encode(), message.encode(), hashlib.sha256).hexdigest()}
+
+def send(diagnostic, value):
+    raw, headers = wire(value)
+    return diagnostic.client.post(PATH, content=raw, headers=headers)
+
+@pytest.mark.parametrize("marketing", [False, True])
+def test_completion_proof_and_marketing_hold(diagnostic, marketing):
+    payload = completion(marketing)
+    response = send(diagnostic, payload)
+    assert response.status_code == 200, response.text
+    person = response.json()["person_id"]
+    assert send(diagnostic, payload).json()["person_id"] == person
+    with diagnostic.db() as db:
+        assert db.get(Person, person).lifecycle_stage == "provisional"
+        point = db.scalar(select(ContactPoint).where(ContactPoint.person_id == person))
+        assert not point.verified
+        assert not list(db.scalars(select(Consent).where(Consent.contact_point_id == point.id)))
+        profile = db.scalar(select(Profile).where(Profile.person_id == person))
+        assert profile.stopped and profile.source == "prisma_ai"
+        saved = db.scalar(select(Interaction).where(Interaction.external_event_key == payload["event_id"]))
+        assert saved.payload["consent_receipt"]["marketing"] is marketing
+        assert "answers" not in saved.payload
+    proof = event(payload, "prisma_ai.verified", verified_at="2026-12-10T12:05:00Z",
+                  email_hash=hashlib.sha256(payload["contact"]["email"].encode()).hexdigest(), owner_session_matched=True)
+    assert send(diagnostic, {**proof, "email_hash": "0"*64}).status_code == 422
+    assert send(diagnostic, proof).status_code == 200
+    assert send(diagnostic, proof).json()["duplicate"] is True
+    with diagnostic.db() as db:
+        point = db.scalar(select(ContactPoint).where(ContactPoint.person_id == person))
+        assert point.verified
+        consent = {c.purpose:c.status for c in db.scalars(select(Consent).where(Consent.contact_point_id == point.id))}
+        assert consent == {"service":"granted", "marketing":"unknown" if marketing else "denied"}
+    assert send(diagnostic, event(payload, "prisma_ai.deleted")).status_code == 200
+
+def test_signature_scope_minimization_and_erasure(diagnostic, monkeypatch):
+    payload = completion()
+    raw, headers = wire(payload)
+    assert diagnostic.client.post(PATH, content=raw+b" ", headers=headers).status_code == 401
+    assert send(diagnostic, {**payload,"answers":["private"]}).status_code == 422
+    assert send(diagnostic, {**payload,"project_id":str(uuid.uuid4())}).status_code == 403
+    monkeypatch.setenv("PRISMA7_PROJECT_IDS", PROJECT)
+    assert send(diagnostic, payload).status_code == 403
+    monkeypatch.setenv("PRISMA7_PROJECT_IDS", "")
+    assert diagnostic.client.post(PATH, content=raw, headers=headers).status_code == 200
+    assert diagnostic.client.post(PATH, content=raw, headers=headers).status_code == 401
+    assert send(diagnostic, {**payload,"contact":{"name":"Changed","email":"guest@example.invalid"}}).status_code == 409
+    late = completion()
+    assert send(diagnostic, event(late,"prisma_ai.deleted")).status_code == 200
+    assert send(diagnostic, late).status_code == 410
