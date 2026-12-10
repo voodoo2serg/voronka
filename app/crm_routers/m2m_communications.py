@@ -1486,21 +1486,23 @@ def m2m_send_policy_check(
             from app.crm_models import Consent, IntegrationInbox, Interaction, PersonLink
             from app.privacy_guard import assert_allowed
             if (not body.diagnostic_id or body.diagnostic_event not in {
-                "prisma7.email_confirmation", "prisma7.report_ready"
+                "prisma7.email_confirmation", "prisma7.report_ready",
+                "prisma_ai.email_confirmation", "prisma_ai.report_ready"
             } or body.channel != "email" or body.purpose != "transactional"
                 or not body.email or body.person_id or body.contact_point_id):
                 raise HTTPException(422, "Invalid diagnostic delivery")
-            native = "prisma7:" + body.diagnostic_id
+            product = body.diagnostic_event.split(".", 1)[0]
+            native = product + ":" + body.diagnostic_id
             normalized = normalize_email(body.email)
             assert_allowed(db, email=normalized, subject=native)
             link = db.scalar(select(PersonLink).where(
                 PersonLink.service == "solo_pr", PersonLink.native_id == native))
             completed = db.scalar(select(Interaction).where(
                 Interaction.source_service == "solo_pr",
-                Interaction.external_event_key == "prisma7.completed:" + body.diagnostic_id))
+                Interaction.external_event_key == product + ".completed:" + body.diagnostic_id))
             deleted = db.scalar(select(IntegrationInbox).where(
-                IntegrationInbox.source == "solo_pr_prisma7",
-                IntegrationInbox.event_key == "prisma7.deleted:" + body.diagnostic_id))
+                IntegrationInbox.source == "solo_pr_" + product,
+                IntegrationInbox.event_key == product + ".deleted:" + body.diagnostic_id))
             allowed, reason = False, "diagnostic_not_allowed"
             if link and completed and not deleted and completed.project_id == pid and completed.person_id == link.person_id:
                 digest = graph.address_hash("email", normalized)
@@ -1517,11 +1519,11 @@ def m2m_send_policy_check(
                     receipt = (completed.payload or {}).get("consent_receipt") or {}
                     verified = db.scalar(select(Interaction).where(
                         Interaction.source_service == "solo_pr",
-                        Interaction.external_event_key == "prisma7.verified:" + body.diagnostic_id,
+                        Interaction.external_event_key == product + ".verified:" + body.diagnostic_id,
                         Interaction.person_id == link.person_id,
                         Interaction.project_id == pid))
                     if not denied and point.reachable and receipt.get("processing") is True:
-                        if body.diagnostic_event == "prisma7.email_confirmation":
+                        if body.diagnostic_event == product + ".email_confirmation":
                             allowed, reason = not bool(verified), "ok" if not verified else "already_verified"
                         elif point.verified and verified:
                             grant = db.scalar(select(Consent.id).where(
