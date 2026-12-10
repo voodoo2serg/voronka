@@ -15,6 +15,7 @@ from app.crm_models import (
     ContactVerification,
     DeliveryEvent,
     Interaction,
+    IntegrationInbox,
     Journey,
     JourneyStep,
     MergeReview,
@@ -30,6 +31,19 @@ from app.db import Contact, Identity, now
 def address_hash(channel: str, normalized: str) -> str:
     raw = f"{channel}:{normalized}".encode()
     return hashlib.sha256(raw).hexdigest()
+
+
+# Signal's public unsubscribe tokens use SHA256(normalized email), not
+# address_hash("email", email). Retain a minimal tombstone even before a Person exists.
+EMAIL_OPTOUT_SOURCE = "signal_email_optout"
+
+
+def email_marketing_opted_out(db, normalized_email: str) -> bool:
+    digest = hashlib.sha256(normalized_email.strip().lower().encode()).hexdigest()
+    return db.scalar(select(IntegrationInbox.id).where(
+        IntegrationInbox.source == EMAIL_OPTOUT_SOURCE,
+        IntegrationInbox.event_key == digest,
+    )) is not None
 
 
 def resolve_person(person: Person | None) -> Person | None:
@@ -557,6 +571,8 @@ def send_allowed(
 
     saw_grant = False
     for cp in points:
+        if purpose == "marketing" and cp.channel == "email" and email_marketing_opted_out(db, cp.normalized_value):
+            return False, "email_opted_out"
         if not cp.reachable:
             return False, "unreachable"
         consent = db.scalar(
