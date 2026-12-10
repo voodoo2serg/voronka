@@ -491,3 +491,156 @@ async def receive_prisma7(request: Request):
             return {"diagnostic_id":body.diagnostic_id,"person_id":person_id}
     except SQLAlchemyError:
         raise HTTPException(503,"Diagnostic storage temporarily unavailable") from None
+
+
+# PRISMA_AI uses an independent wire contract and the existing person graph.
+class AIContact(Strict):
+    name: str = Field(min_length=1, max_length=200)
+    email: str = Field(min_length=3, max_length=250)
+
+class AICompletion(Strict):
+    kind: Literal["prisma_ai.completed"]
+    event_id: str
+    diagnostic_id: str = Field(pattern=r"^[0-9a-f-]{36}$")
+    project_id: str = Field(pattern=r"^[0-9a-f-]{36}$")
+    methodology_version: Literal["prizma-ai/3"]
+    completed_at: str = Field(max_length=40)
+    contact: AIContact
+    consents: ConsentReceipt
+
+class AIVerification(Strict):
+    kind: Literal["prisma_ai.verified"]
+    event_id: str
+    diagnostic_id: str = Field(pattern=r"^[0-9a-f-]{36}$")
+    project_id: str = Field(pattern=r"^[0-9a-f-]{36}$")
+    verified_at: str = Field(max_length=40)
+    email_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    owner_session_matched: bool = False
+
+class AIDeletion(Strict):
+    kind: Literal["prisma_ai.deleted"]
+    event_id: str
+    diagnostic_id: str = Field(pattern=r"^[0-9a-f-]{36}$")
+    project_id: str = Field(pattern=r"^[0-9a-f-]{36}$")
+
+@router.post("/integrations/solo_pr/prisma_ai")
+async def receive_prisma_ai(request: Request):
+    if os.getenv("PRISMA_AI_ENABLED") != "1":
+        raise HTTPException(404, "Not enabled")
+    raw = bytearray()
+    async for chunk in request.stream():
+        raw.extend(chunk)
+        if len(raw) > 32768:
+            raise HTTPException(413, "Request too large")
+    key = os.getenv("PRISMA_AI_CRM_SECRET", "")
+    ts = request.headers.get("x-prisma-timestamp", "")
+    nonce = request.headers.get("x-prisma-nonce", "")
+    if len(key) < 32 or not re.fullmatch(r"[0-9]{10,12}", ts) or abs(time.time()-int(ts)) > 300 or not re.fullmatch(r"[0-9a-f]{48}", nonce):
+        raise HTTPException(401, "Invalid signature")
+    digest = hashlib.sha256(raw).hexdigest()
+    wire = "\n".join(["v1", ts, nonce, "POST", request.url.path, digest])
+    if request.url.query or not hmac.compare_digest(hmac.new(key.encode(), wire.encode(), hashlib.sha256).hexdigest(), request.headers.get("x-prisma-signature", "")):
+        raise HTTPException(401, "Invalid signature")
+    try:
+        payload = json.loads(raw)
+        schema = {"prisma_ai.completed": AICompletion, "prisma_ai.verified": AIVerification, "prisma_ai.deleted": AIDeletion}[payload["kind"]]
+        body = schema.model_validate(payload)
+    except (ValueError, KeyError, TypeError):
+        raise HTTPException(422, "Invalid diagnostic") from None
+    if body.project_id not in {p.strip() for p in os.getenv("PRISMA_AI_PROJECT_IDS", "").split(",") if p.strip()} or body.project_id in {p.strip() for p in os.getenv("PRISMA7_PROJECT_IDS", "").split(",") if p.strip()}:
+        raise HTTPException(403, "Project not allowed")
+    if body.event_id != body.kind + ":" + body.diagnostic_id:
+        raise HTTPException(422, "Invalid event identity")
+    native = "prisma_ai:" + body.diagnostic_id
+    source = "solo_pr_prisma_ai"
+    from app.privacy_guard import assert_allowed
+    from app.person_graph import set_consent
+    try:
+        with Session.begin() as db:
+            if db.get_bind().dialect.name == "postgresql":
+                db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": int.from_bytes(hashlib.sha256(native.encode()).digest()[:8], signed=True)})
+            if not db.get(Project, body.project_id):
+                raise HTTPException(404, "Project not found")
+            db.execute(delete(IntegrationInbox).where(IntegrationInbox.source == "prisma_ai_nonce", IntegrationInbox.created_at < now()-timedelta(seconds=601)))
+            try:
+                with db.begin_nested():
+                    db.add(IntegrationInbox(id=uid(), source="prisma_ai_nonce", event_key=hashlib.sha256(nonce.encode()).hexdigest(), kind="nonce", payload={}, state="applied"))
+                    db.flush()
+            except IntegrityError:
+                raise HTTPException(401, "Replayed request") from None
+            previous = db.scalar(select(IntegrationInbox).where(IntegrationInbox.source == source, IntegrationInbox.event_key == body.event_id))
+            if previous:
+                if previous.payload.get("body_hash") != digest or previous.payload.get("project_id") != body.project_id:
+                    raise HTTPException(409, "Diagnostic identity conflict")
+                return {"diagnostic_id": body.diagnostic_id, "duplicate": True, "person_id": previous.payload.get("person_id")}
+            tombstone = db.scalar(select(IntegrationInbox).where(IntegrationInbox.source == source, IntegrationInbox.event_key == "prisma_ai.deleted:" + body.diagnostic_id))
+            if tombstone:
+                raise HTTPException(410, "Diagnostic deleted")
+            link = db.scalar(select(PersonLink).where(PersonLink.service == "solo_pr", PersonLink.native_id == native))
+            if isinstance(body, AICompletion):
+                email = body.contact.email.strip().lower()
+                if not re.fullmatch(r"[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+", email):
+                    raise HTTPException(422, "Invalid email")
+                if body.consents.version != "prisma-ai-delivery-1" or not body.consents.received_at:
+                    raise HTTPException(422, "Invalid consent version")
+                for field in ("processing", "marketing"):
+                    value = getattr(body.consents, field+"_text")
+                    if not value or hashlib.sha256(value.encode()).hexdigest() != getattr(body.consents, field+"_text_hash"):
+                        raise HTTPException(422, "Consent text hash mismatch")
+                assert_allowed(db, email=email, subject=native)
+                if link:
+                    raise HTTPException(409, "Diagnostic identity conflict")
+                person = Person(id=uid(), lifecycle_stage="provisional", display_name=body.contact.name or "Участник ПРИЗМЫ AI", extra={"source":"prisma_ai","identity_status":"unverified_claim"})
+                db.add(person); db.flush()
+                db.add(PersonLink(id=uid(), person_id=person.id, service="solo_pr", native_id=native, verified_by="unverified_claim"))
+                contact = FunnelContact(id=uid(), person_id=person.id)
+                db.add(contact); db.flush()
+                db.add(Profile(id=uid(), contact_id=contact.id, person_id=person.id, project_id=body.project_id, name=body.contact.name or "Участник ПРИЗМЫ AI", email=email, source="prisma_ai", tags=["ПРИЗМА AI","неподтверждённый контакт"], extra={"diagnostic_id":body.diagnostic_id,"identity_status":"unverified_claim"}, stopped=True))
+                point = ContactPoint(id=uid(),person_id=person.id,channel="email",raw_value=email,normalized_value=email,address_hash=address_hash("email",email),verified=False)
+                db.add(point); db.flush()
+                for match in db.scalars(select(ContactPoint).where(ContactPoint.channel=="email",ContactPoint.address_hash==point.address_hash,ContactPoint.person_id!=person.id).limit(5)):
+                    db.add(MergeReview(id=uid(),source_person_id=person.id,target_person_id=match.person_id,reason="Unverified PRISMA_AI email claim",evidence={"source":native,"verified":False}))
+                db.add(Interaction(id=uid(),person_id=person.id,project_id=body.project_id,kind="diagnostic.completed",direction="system",channel="web",evidence_status="unverified_claim",source_service="solo_pr",external_event_key=body.event_id,payload={"diagnostic_id":body.diagnostic_id,"methodology_version":body.methodology_version,"consent_receipt":body.consents.model_dump()}))
+                person_id=person.id
+            elif isinstance(body,AIVerification):
+                if not link:
+                    raise HTTPException(503,"Completion required")
+                completed=db.scalar(select(Interaction).where(Interaction.source_service=="solo_pr",Interaction.external_event_key=="prisma_ai.completed:"+body.diagnostic_id))
+                if not completed or completed.project_id!=body.project_id:
+                    raise HTTPException(403,"Project differs")
+                point=db.scalars(select(ContactPoint).where(ContactPoint.person_id==link.person_id,ContactPoint.channel=="email")).one()
+                assert_allowed(db,email=point.normalized_value,subject=native)
+                if hashlib.sha256(point.normalized_value.encode()).hexdigest()!=body.email_hash:
+                    raise HTTPException(422,"Email proof mismatch")
+                point.verified=True
+                db.add(ContactVerification(id=uid(),contact_point_id=point.id,method="email_link",outcome="verified",evidence=json.dumps({"event_id":body.event_id,"owner_session_matched":body.owner_session_matched})))
+                receipt=completed.payload["consent_receipt"]
+                revoked=db.scalar(select(Consent.id).join(ContactPoint,Consent.contact_point_id==ContactPoint.id).where(ContactPoint.address_hash==point.address_hash,ContactPoint.channel=="email",Consent.purpose=="marketing",Consent.status=="revoked").limit(1))
+                # Marketing stays inactive until central unsubscribe/consent synchronization is tested.
+                for purpose,status in [("service","granted"),("marketing","revoked" if revoked else "unknown" if receipt["marketing"] else "denied")]:
+                    old=db.scalar(select(Consent).where(Consent.contact_point_id==point.id,Consent.purpose==purpose))
+                    if not old:
+                        set_consent(db,point.id,purpose=purpose,status=status,evidence=body.event_id)
+                for profile in db.scalars(select(Profile).where(Profile.person_id==link.person_id,Profile.project_id==body.project_id)):
+                    profile.extra={**(profile.extra or {}),"email_verified":True,"processing_consent":True,"marketing_consent_claimed":receipt["marketing"]}
+                    profile.tags=["ПРИЗМА AI","Email подтверждён","Личность не проверена"]
+                person_id=link.person_id
+                db.add(Interaction(id=uid(),person_id=person_id,project_id=body.project_id,contact_point_id=point.id,kind="diagnostic.contact_verified",direction="system",channel="email",evidence_status="verified",source_service="solo_pr",external_event_key=body.event_id,payload={"diagnostic_id":body.diagnostic_id,"verified_at":body.verified_at}))
+            else:
+                person_id=link.person_id if link else None
+                if link:
+                    completed=db.scalar(select(Interaction).where(Interaction.source_service=="solo_pr",Interaction.external_event_key=="prisma_ai.completed:"+body.diagnostic_id))
+                    if not completed or completed.project_id!=body.project_id:
+                        raise HTTPException(403,"Project differs")
+                    for profile in db.scalars(select(Profile).where(Profile.person_id==person_id,Profile.project_id==body.project_id)):
+                        profile.stopped=True
+                    for point in db.scalars(select(ContactPoint).where(ContactPoint.person_id==person_id)):
+                        for purpose in ("service","transactional","marketing","analytics"):
+                            set_consent(db,point.id,purpose=purpose,status="revoked",evidence=body.event_id)
+                db.add(IntegrationInbox(id=uid(),source=source,event_key=body.event_id,kind="subject.delete",payload={"body_hash":digest,"diagnostic_id":body.diagnostic_id,"project_id":body.project_id,"user_id":native,"person_id":person_id},state="pending_review"))
+                return {"diagnostic_id":body.diagnostic_id,"status":"recorded_for_review"}
+            db.add(IntegrationInbox(id=uid(),source=source,event_key=body.event_id,kind=body.kind,payload={"body_hash":digest,"diagnostic_id":body.diagnostic_id,"project_id":body.project_id,"person_id":person_id},state="applied"))
+            db.flush()
+            return {"diagnostic_id":body.diagnostic_id,"person_id":person_id}
+    except SQLAlchemyError:
+        raise HTTPException(503,"Diagnostic storage temporarily unavailable") from None
