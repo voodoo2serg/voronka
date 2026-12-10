@@ -7,7 +7,7 @@ export class SoloCopilot extends HTMLElement {
     const epoch=this.epoch=(this.epoch||0)+1;clearTimeout(this.timer);this.cid=null;this.pending=null;this.busy=false;this.version=0;this.validationError=null;this.accessDenied=false;this.shadowRoot.replaceChildren();this.workspaceRendered=false;
     this.base=this.getAttribute('data-base');if(!this.base?.startsWith('/api/'))return;
     try{const r=await fetch(this.base+'/meta',{credentials:'same-origin',cache:'no-store'});if(epoch!==this.epoch)return;if(!r.ok){this.wantOpen=false;this.shadowRoot.replaceChildren();return;}const meta=await r.json();if(epoch!==this.epoch)return;if(oldCsrf&&oldCsrf!==meta.csrf)this.wantOpen=false;this.meta=meta;if(!this.meta.enabled){this.shadowRoot.replaceChildren();return;}}catch{if(epoch===this.epoch)this.shadowRoot.replaceChildren();return;}
-    this.workspaceProject=undefined;this.workspaceScopeUnavailable=false;this.workspaceRendered=false;this.render();this.applyWorkspaceLayout();await this.list();this.workspaceRendered=true;if(epoch===this.epoch&&this.wantOpen)this.open();
+    this.workspaceProject=undefined;this.workspaceScopeUnavailable=false;this.workspaceRendered=false;this.render();this.applyWorkspaceLayout();this.workspaceRendered=true;await this.list();if(epoch===this.epoch&&this.wantOpen)this.open();
   }
   disconnectedCallback(){window.removeEventListener('keydown',this.onEscape,true);clearTimeout(this.timer);window.removeEventListener('solo-copilot-auth-changed',this.onAuth);window.removeEventListener('solo-workspace-layout',this.onLayout);}
   applyWorkspaceLayout(){
@@ -17,12 +17,16 @@ export class SoloCopilot extends HTMLElement {
     if(this.$('panel')&&layout.assistant==='pinned'&&window.innerWidth>=1280)this.open();
     if(this.$('panel')&&layout.assistant==='hidden')this.close();
     if(this.$('scope')&&layout.project_id!==this.workspaceProject){
-      this.scopeDrafts=this.scopeDrafts||new Map();if(this.activeScope)this.scopeDrafts.set(this.activeScope,this.$('text').value);
+      const previousScope=this.$('scope').value,wasUnavailable=this.workspaceScopeUnavailable;
       this.workspaceProject=layout.project_id;const match=this.meta.scopes.find(s=>s.id===layout.project_id);
       this.workspaceScopeUnavailable=!!layout.project_id&&!match;
-      if(match)this.$('scope').value=match.id;
-      if(this.workspaceScopeUnavailable)this.$('scope').value='';
-      this.activeScope=this.$('scope').value;this.$('text').value=this.scopeDrafts.get(this.activeScope)||'';
+      const nextScope=this.workspaceScopeUnavailable?'':match?.id||previousScope;
+      // The desktop host publishes preferences asynchronously. A change from
+      // an unset project to the already-selected scope must not reset a live
+      // conversation or clear the busy flag of an in-flight create/send.
+      if(nextScope===previousScope&&wasUnavailable===this.workspaceScopeUnavailable){this.activeScope=nextScope;this.controls();return;}
+      this.scopeDrafts=this.scopeDrafts||new Map();if(previousScope)this.scopeDrafts.set(previousScope,this.$('text').value);
+      this.$('scope').value=nextScope;this.activeScope=nextScope;this.$('text').value=this.scopeDrafts.get(nextScope)||'';
       if(this.workspaceRendered)this.epoch++;clearTimeout(this.timer);this.cid=null;this.pending=null;this.busy=false;this.$('messages').replaceChildren();this.controls();
       if(this.workspaceScopeUnavailable)this.status('Для выбранного проекта помощник ещё не подключён.');
       else if(this.workspaceRendered)this.list();
@@ -73,7 +77,7 @@ export class SoloCopilot extends HTMLElement {
       const r=await this.call('list');this.$('chats').replaceChildren();
       for(const c of r.items){const o=document.createElement('option');o.value=c.id;o.textContent='Диалог · '+new Date(c.created*1000).toLocaleString('ru-RU');this.$('chats').append(o);}
       this.cid=r.items[0]?.id||null;if(this.cid)await this.refresh();else{this.$('messages').replaceChildren();this.version=0;this.status('');}
-    }catch(e){this.status(e.message,true);}finally{if(epoch===this.epoch){this.busy=keepBusy;this.controls();}}
+    }catch(e){if(epoch===this.epoch)this.status(e.message,true);}finally{if(epoch===this.epoch){this.busy=keepBusy;this.controls();}}
   }
   async chooseModel(){
     if(this.busy||this.pending){this.$('model').value=this.model;return;}

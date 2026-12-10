@@ -1463,6 +1463,56 @@ async def m2m_communications_ingest(
         }
 
 
+class EmailOptOutBody(Body):
+    email_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@router.post("/projects/{pid}/email-optout")
+def m2m_email_optout(pid: str, body: EmailOptOutBody,
+                    auth_ctx=Depends(make_m2m_dep("consent:write"))):
+    """Persist Signal's global email suppression, including unknown recipients."""
+    from app.crm_models import ContactPoint
+    from app.person_graph import EMAIL_OPTOUT_SOURCE, set_consent
+    from sqlalchemy import text
+
+    _raw, principal = auth_ctx
+    assert_project_allowed(pid)
+    if os.getenv("PRISMA_AI_OPTOUT_SYNC_ENABLED") != "1":
+        raise HTTPException(404, "Not enabled")
+    if pid not in {p.strip() for p in os.getenv("PRISMA_AI_PROJECT_IDS", "").split(",") if p.strip()}:
+        raise HTTPException(403, "Project not allowed")
+    with Session.begin() as db:
+        must(db.get(Project, pid))
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(:key)"),
+                       {"key": int.from_bytes(bytes.fromhex(body.email_hash[:16]), "big", signed=True)})
+        receipt = db.scalar(select(IntegrationInbox).where(
+            IntegrationInbox.source == EMAIL_OPTOUT_SOURCE,
+            IntegrationInbox.event_key == body.email_hash))
+        if receipt is None:
+            db.add(IntegrationInbox(id=uid(), source=EMAIL_OPTOUT_SOURCE,
+                event_key=body.email_hash, kind="marketing.revoked",
+                payload={"channel": "email", "purpose": "marketing"}, state="applied"))
+            db.flush()
+        # The two systems use different digest namespaces. Compare Signal's
+        # digest against normalized addresses, never transmit raw addresses.
+        # Scope consent-row updates to this project; the tombstone matches
+        # Signal's global marketing suppression at every send-policy check.
+        points = db.scalars(select(ContactPoint).join(
+            Profile, Profile.person_id == ContactPoint.person_id).where(
+                Profile.project_id == pid, ContactPoint.channel == "email"
+            ).distinct()).all()
+        changed = 0
+        for point in points:
+            digest = hashlib.sha256(point.normalized_value.strip().lower().encode()).hexdigest()
+            if digest == body.email_hash:
+                set_consent(db, point.id, purpose="marketing", status="revoked",
+                            evidence="signal:email_unsubscribe")
+                changed += 1
+        _m2m_audit(db, principal, "email_optout", project_id=pid, matched=changed)
+        return {"status": "revoked", "email_hash": body.email_hash}
+
+
 @router.post("/projects/{pid}/send-policy/check")
 def m2m_send_policy_check(
     pid: str,
@@ -1482,6 +1532,12 @@ def m2m_send_policy_check(
     if body.missing_policy not in {"soft_allow", "deny"}:
         raise HTTPException(422, "Неизвестный missing_policy")
     with Session() as db:
+        if body.purpose == "marketing" and body.channel == "email" and body.email:
+            if graph.email_marketing_opted_out(db, normalize_email(body.email)):
+                _m2m_audit(db, principal, "send_policy.check", project_id=pid,
+                           allowed=False, reason="email_opted_out")
+                db.commit()
+                return {"allowed": False, "reason": "email_opted_out", "project_id": pid, "sor": "voronka"}
         if body.diagnostic_id or body.diagnostic_event:
             from app.crm_models import Consent, IntegrationInbox, Interaction, PersonLink
             from app.privacy_guard import assert_allowed
