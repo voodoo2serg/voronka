@@ -524,7 +524,7 @@ def _lead_channel_values(body: LeadBody) -> tuple[str, str, str, str]:
     return email, phone, telegram, max_value
 
 
-def _grant_lead_consent(db, contact_point_id: str, *, source: str, event_id: str, ads_consent: bool) -> None:
+def _grant_lead_consent(db, contact_point_id: str, *, source: str, event_id: str, ads_consent: bool | None) -> None:
     from app import person_graph
 
     evidence = f"{source} lead.created:{event_id}"
@@ -534,13 +534,14 @@ def _grant_lead_consent(db, contact_point_id: str, *, source: str, event_id: str
     person_graph.set_consent(
         db, contact_point_id, purpose="service", status="granted", evidence=evidence
     )
-    person_graph.set_consent(
-        db,
-        contact_point_id,
-        purpose="marketing",
-        status="granted" if ads_consent else "denied",
-        evidence=evidence,
-    )
+    if ads_consent is not None:
+        person_graph.set_consent(
+            db,
+            contact_point_id,
+            purpose="marketing",
+            status="granted" if ads_consent else "denied",
+            evidence=evidence,
+        )
 
 
 def _apply_inbound_lead(body: LeadBody) -> dict[str, Any]:
@@ -560,6 +561,8 @@ def _apply_inbound_lead(body: LeadBody) -> dict[str, Any]:
         raise HTTPException(503, "Системный проект «Старт» недоступен для входящих лидов")
     email, phone, telegram, max_value = _lead_channel_values(body)
     source = body.source
+    # A consulting request is a service interaction, never a subscription decision.
+    consulting = source == "solo_pr" and body.service == "ПРИЗМА AI — персональный стратегический разбор"
     default_name = {
         "solo_pr": "Лид сайта",
         "raga": "Лид RAGA",
@@ -602,6 +605,8 @@ def _apply_inbound_lead(body: LeadBody) -> dict[str, Any]:
             "lead_source": source,
             "promo_code": body.promo_code,
         }
+        if consulting:
+            lead_extra.pop("ads_consent", None)
         if telegram:
             lead_extra["telegram"] = telegram
         if max_value:
@@ -656,13 +661,13 @@ def _apply_inbound_lead(body: LeadBody) -> dict[str, Any]:
                     cp.id,
                     source=source,
                     event_id=body.event_id,
-                    ads_consent=body.ads_consent,
+                    ads_consent=None if consulting else body.ads_consent,
                 )
             if cp and channel == "telegram":
                 telegram_cp_id = cp.id
         # VR-424 / VR-433: Telegram channel invite via Solo_pr_bot Outbox (never Signal CE).
         channel_invite: dict | None = None
-        if telegram and telegram_cp_id and body.consent and body.ads_consent:
+        if not consulting and telegram and telegram_cp_id and body.consent and body.ads_consent:
             from app import lead_invite
 
             channel_invite = lead_invite.schedule_course_channel_invite(
