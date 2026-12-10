@@ -205,3 +205,46 @@ def test_active_ai_subscription_revoked_by_signal(diagnostic, monkeypatch):
         point = db.scalar(select(ContactPoint).where(ContactPoint.person_id == person))
         marketing = db.scalar(select(Consent).where(Consent.contact_point_id == point.id, Consent.purpose == "marketing"))
         assert marketing.status == "revoked"
+
+
+@pytest.mark.parametrize("subscription", ["granted", "denied", "revoked", "unknown", None])
+def test_consulting_lead_preserves_subscription_and_is_idempotent(crm, subscription):
+    from app.crm_routers.integrations import _apply_inbound_lead, normalize_lead_body
+    from app.crm_models import Deal, IntegrationInbox
+    from app.person_graph import set_consent
+
+    email = "consulting@example.invalid"
+    initial = normalize_lead_body({"type": "lead.created", "event_id": "initial-consulting-contact",
+        "data": {"source": "solo_pr", "project_id": "p", "email": email,
+                 "contact_type": "email", "contact": email, "name": "Guest",
+                 "service": "Initial request", "consent": True, "ads_consent": True}})
+    initial_result = _apply_inbound_lead(initial)
+    with crm.db.begin() as db:
+        point = db.scalar(select(ContactPoint).where(ContactPoint.person_id == initial_result["person_id"],
+                                                       ContactPoint.channel == "email"))
+        assert point is not None
+        point_id = point.id
+        if subscription is None:
+            current = db.scalar(select(Consent).where(Consent.contact_point_id == point_id, Consent.purpose == "marketing"))
+            db.delete(current)
+        else:
+            set_consent(db, point_id, purpose="marketing", status=subscription, evidence="before consultation")
+    title = "ПРИЗМА AI — персональный стратегический разбор"
+    payload = normalize_lead_body({"type": "lead.created", "event_id": "consulting-request-unique",
+        "data": {"source": "solo_pr", "project_id": "p", "email": email, "contact_type": "email",
+                 "contact": email, "name": "Guest", "service": title,
+                 "consent": True, "ads_consent": False}})
+    first = _apply_inbound_lead(payload)
+    retry = _apply_inbound_lead(payload)
+    assert first["duplicate"] is False
+    assert retry["duplicate"] is True
+    assert first["inbox_id"] == retry["inbox_id"]
+    with crm.db() as db:
+        saved = db.scalar(select(Consent).where(Consent.contact_point_id == point_id, Consent.purpose == "marketing"))
+        assert (saved.status if saved else None) == subscription
+        if saved:
+            assert saved.evidence == "before consultation"
+        assert db.get(Profile, first["profile_id"]).extra["ads_consent"] is True
+        assert len(list(db.scalars(select(Deal).where(Deal.title == title)))) == 1
+        assert len(list(db.scalars(select(IntegrationInbox).where(
+            IntegrationInbox.source == "solo_pr", IntegrationInbox.event_key == payload.event_id)))) == 1
