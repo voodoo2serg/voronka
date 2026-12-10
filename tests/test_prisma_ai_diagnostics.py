@@ -100,3 +100,41 @@ def test_signature_scope_minimization_and_erasure(diagnostic, monkeypatch):
     late = completion()
     assert send(diagnostic, event(late,"prisma_ai.deleted")).status_code == 200
     assert send(diagnostic, late).status_code == 410
+
+
+def test_signal_optout_before_registration_and_after_proof(diagnostic, monkeypatch):
+    from app.crm_routers import m2m_communications
+    from app.person_graph import send_allowed
+    from app.crm_models import IntegrationInbox
+    from test_m2m_communications import _headers, SECRET as M2M_SECRET
+
+    monkeypatch.setattr(m2m_communications, "Session", diagnostic.db)
+    monkeypatch.setenv("SIGNAL_M2M_SECRET", M2M_SECRET)
+    monkeypatch.setenv("SIGNAL_M2M_SERVICE_ID", "signal")
+    monkeypatch.setenv("SIGNAL_M2M_PROJECT_ALLOWLIST", PROJECT)
+    monkeypatch.setenv("SIGNAL_M2M_SCOPES", "consent:write,person:read")
+    monkeypatch.setenv("PRISMA_AI_OPTOUT_SYNC_ENABLED", "1")
+    payload = completion(True)
+    digest = hashlib.sha256(payload["contact"]["email"].encode()).hexdigest()
+    raw = json.dumps({"email_hash": digest}).encode()
+    url = "/api/crm/m2m/projects/" + PROJECT + "/email-optout"
+
+    assert diagnostic.client.post(url, content=raw, headers=_headers(raw, scopes="person:read")).status_code == 403
+    response = diagnostic.client.post(url, content=raw, headers=_headers(raw, scopes="consent:write"))
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "revoked"
+    person = send(diagnostic, payload).json()["person_id"]
+    proof = event(payload, "prisma_ai.verified", verified_at="2026-12-10T12:05:00Z",
+                  email_hash=digest, owner_session_matched=True)
+    assert send(diagnostic, proof).status_code == 200
+    assert diagnostic.client.post(url, content=raw, headers=_headers(raw, scopes="consent:write")).status_code == 200
+    with diagnostic.db() as db:
+        point = db.scalar(select(ContactPoint).where(ContactPoint.person_id == person))
+        consent = {c.purpose:c.status for c in db.scalars(select(Consent).where(Consent.contact_point_id == point.id))}
+        assert consent == {"service":"granted", "marketing":"revoked"}
+        assert send_allowed(db, person_id=person, channel="email", purpose="marketing") == (False, "email_opted_out")
+        assert send_allowed(db, person_id=person, channel="email", purpose="service")[0] is True
+        receipts = list(db.scalars(select(IntegrationInbox).where(IntegrationInbox.source == "signal_email_optout")))
+        assert len(receipts) == 1
+        assert receipts[0].event_key == digest
+        assert payload["contact"]["email"] not in json.dumps(receipts[0].payload)
