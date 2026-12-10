@@ -138,3 +138,34 @@ def test_signal_optout_before_registration_and_after_proof(diagnostic, monkeypat
         assert len(receipts) == 1
         assert receipts[0].event_key == digest
         assert payload["contact"]["email"] not in json.dumps(receipts[0].payload)
+
+
+@pytest.mark.parametrize("requested,matched,sync,expected", [
+    (True, True, True, "granted"),
+    (False, True, True, "denied"),
+    (True, False, True, "unknown"),
+    (True, True, False, "unknown"),
+])
+def test_ai_marketing_activation(diagnostic, monkeypatch, requested, matched, sync, expected):
+    from app.person_graph import send_allowed
+    monkeypatch.setenv("PRISMA_AI_MARKETING_ENABLED", "1")
+    monkeypatch.setenv("PRISMA_AI_OPTOUT_SYNC_ENABLED", "1" if sync else "0")
+    payload = completion(requested)
+    person = send(diagnostic, payload).json()["person_id"]
+    with diagnostic.db() as db:
+        assert not send_allowed(db, person_id=person, channel="email", purpose="marketing")[0]
+    proof = event(payload, "prisma_ai.verified", verified_at="2026-12-10T12:05:00Z",
+                  email_hash=hashlib.sha256(payload["contact"]["email"].encode()).hexdigest(),
+                  owner_session_matched=matched)
+    assert send(diagnostic, proof).status_code == 200
+    with diagnostic.db() as db:
+        point = db.scalar(select(ContactPoint).where(ContactPoint.person_id == person))
+        marketing = db.scalar(select(Consent).where(Consent.contact_point_id == point.id, Consent.purpose == "marketing"))
+        assert marketing.status == expected
+        profile = db.scalar(select(Profile).where(Profile.person_id == person))
+        assert profile.stopped == (expected != "granted")
+        assert send_allowed(db, person_id=person, channel="email", purpose="marketing")[0] == (expected == "granted")
+        assert send_allowed(db, person_id=person, channel="email", purpose="service")[0]
+        monkeypatch.setenv("PRISMA_AI_MARKETING_ENABLED", "0")
+        assert not send_allowed(db, person_id=person, channel="email", purpose="marketing")[0]
+    assert send(diagnostic, event(payload, "prisma_ai.deleted")).status_code == 200
