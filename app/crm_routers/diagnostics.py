@@ -581,7 +581,7 @@ async def receive_prisma_ai(request: Request):
                 email = body.contact.email.strip().lower()
                 if not re.fullmatch(r"[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+", email):
                     raise HTTPException(422, "Invalid email")
-                if body.consents.version != "prisma-ai-delivery-1" or not body.consents.received_at:
+                if body.consents.version not in {"prisma-ai-delivery-1", "prisma-ai-delivery-2"} or not body.consents.received_at:
                     raise HTTPException(422, "Invalid consent version")
                 for field in ("processing", "marketing"):
                     value = getattr(body.consents, field+"_text")
