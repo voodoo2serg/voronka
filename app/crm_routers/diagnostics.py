@@ -616,6 +616,8 @@ async def receive_prisma_ai(request: Request):
                 db.add(ContactVerification(id=uid(),contact_point_id=point.id,method="email_link",outcome="verified",evidence=json.dumps({"event_id":body.event_id,"owner_session_matched":body.owner_session_matched})))
                 receipt=completed.payload["consent_receipt"]
                 revoked=db.scalar(select(Consent.id).join(ContactPoint,Consent.contact_point_id==ContactPoint.id).where(ContactPoint.address_hash==point.address_hash,ContactPoint.channel=="email",Consent.purpose=="marketing",Consent.status=="revoked").limit(1))
+                from app.person_graph import email_marketing_opted_out
+                revoked = revoked or email_marketing_opted_out(db, point.normalized_value)
                 # Marketing stays inactive until central unsubscribe/consent synchronization is tested.
                 for purpose,status in [("service","granted"),("marketing","revoked" if revoked else "unknown" if receipt["marketing"] else "denied")]:
                     old=db.scalar(select(Consent).where(Consent.contact_point_id==point.id,Consent.purpose==purpose))
