@@ -21,6 +21,8 @@ def diagnostic(crm, monkeypatch):
     from app.crm_routers import diagnostics
     monkeypatch.setattr(diagnostics, "Session", crm.db)
     monkeypatch.setenv("PRISMA_AI_ENABLED", "1")
+    monkeypatch.setenv("PRISMA_AI_MARKETING_ENABLED", "0")
+    monkeypatch.setenv("PRISMA_AI_OPTOUT_SYNC_ENABLED", "0")
     monkeypatch.setenv("PRISMA_AI_CRM_SECRET", SECRET)
     monkeypatch.setenv("PRISMA_AI_PROJECT_IDS", PROJECT)
     monkeypatch.setenv("PRISMA7_PROJECT_IDS", "")
@@ -114,6 +116,7 @@ def test_signal_optout_before_registration_and_after_proof(diagnostic, monkeypat
     monkeypatch.setenv("SIGNAL_M2M_PROJECT_ALLOWLIST", PROJECT)
     monkeypatch.setenv("SIGNAL_M2M_SCOPES", "consent:write,person:read")
     monkeypatch.setenv("PRISMA_AI_OPTOUT_SYNC_ENABLED", "1")
+    monkeypatch.setenv("PRISMA_AI_MARKETING_ENABLED", "1")
     payload = completion(True)
     digest = hashlib.sha256(payload["contact"]["email"].encode()).hexdigest()
     raw = json.dumps({"email_hash": digest}).encode()
@@ -169,3 +172,36 @@ def test_ai_marketing_activation(diagnostic, monkeypatch, requested, matched, sy
         monkeypatch.setenv("PRISMA_AI_MARKETING_ENABLED", "0")
         assert not send_allowed(db, person_id=person, channel="email", purpose="marketing")[0]
     assert send(diagnostic, event(payload, "prisma_ai.deleted")).status_code == 200
+
+
+def test_active_ai_subscription_revoked_by_signal(diagnostic, monkeypatch):
+    from app.crm_routers import m2m_communications
+    from app.person_graph import send_allowed
+    from test_m2m_communications import _headers, SECRET as M2M_SECRET
+
+    monkeypatch.setattr(m2m_communications, "Session", diagnostic.db)
+    monkeypatch.setenv("SIGNAL_M2M_SECRET", M2M_SECRET)
+    monkeypatch.setenv("SIGNAL_M2M_SERVICE_ID", "signal")
+    monkeypatch.setenv("SIGNAL_M2M_PROJECT_ALLOWLIST", PROJECT)
+    monkeypatch.setenv("SIGNAL_M2M_SCOPES", "consent:write")
+    monkeypatch.setenv("PRISMA_AI_OPTOUT_SYNC_ENABLED", "1")
+    monkeypatch.setenv("PRISMA_AI_MARKETING_ENABLED", "1")
+    payload = completion(True)
+    person = send(diagnostic, payload).json()["person_id"]
+    digest = hashlib.sha256(payload["contact"]["email"].encode()).hexdigest()
+    proof = event(payload, "prisma_ai.verified", verified_at="2026-12-10T12:05:00Z",
+                  email_hash=digest, owner_session_matched=True)
+    assert send(diagnostic, proof).status_code == 200
+    with diagnostic.db() as db:
+        assert send_allowed(db, person_id=person, channel="email", purpose="marketing")[0]
+    raw = json.dumps({"email_hash": digest}).encode()
+    response = diagnostic.client.post("/api/crm/m2m/projects/" + PROJECT + "/email-optout",
+                                     content=raw, headers=_headers(raw, scopes="consent:write"))
+    assert response.status_code == 200, response.text
+    assert send(diagnostic, proof).json()["duplicate"] is True
+    with diagnostic.db() as db:
+        assert send_allowed(db, person_id=person, channel="email", purpose="marketing") == (False, "email_opted_out")
+        assert send_allowed(db, person_id=person, channel="email", purpose="service")[0]
+        point = db.scalar(select(ContactPoint).where(ContactPoint.person_id == person))
+        marketing = db.scalar(select(Consent).where(Consent.contact_point_id == point.id, Consent.purpose == "marketing"))
+        assert marketing.status == "revoked"
