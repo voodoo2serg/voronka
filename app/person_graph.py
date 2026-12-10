@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
@@ -573,6 +574,16 @@ def send_allowed(
     for cp in points:
         if purpose == "marketing" and cp.channel == "email" and email_marketing_opted_out(db, cp.normalized_value):
             return False, "email_opted_out"
+        if purpose == "marketing":
+            profiles = list(db.scalars(select(Profile).where(
+                Profile.person_id == cp.person_id, Profile.source == "prisma_ai")))
+            if profiles:
+                if (os.getenv("PRISMA_AI_MARKETING_ENABLED") != "1"
+                        or os.getenv("PRISMA_AI_OPTOUT_SYNC_ENABLED") != "1"):
+                    return False, "prisma_ai_marketing_disabled"
+                if cp.channel != "email" or not cp.verified or all(p.stopped for p in profiles):
+                    return False, "prisma_ai_marketing_not_verified"
+                missing_policy = "deny"
         if not cp.reachable:
             return False, "unreachable"
         consent = db.scalar(

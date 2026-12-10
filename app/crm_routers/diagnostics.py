@@ -618,14 +618,20 @@ async def receive_prisma_ai(request: Request):
                 revoked=db.scalar(select(Consent.id).join(ContactPoint,Consent.contact_point_id==ContactPoint.id).where(ContactPoint.address_hash==point.address_hash,ContactPoint.channel=="email",Consent.purpose=="marketing",Consent.status=="revoked").limit(1))
                 from app.person_graph import email_marketing_opted_out
                 revoked = revoked or email_marketing_opted_out(db, point.normalized_value)
-                # Marketing stays inactive until central unsubscribe/consent synchronization is tested.
-                for purpose,status in [("service","granted"),("marketing","revoked" if revoked else "unknown" if receipt["marketing"] else "denied")]:
+                marketing_enabled = (os.getenv("PRISMA_AI_MARKETING_ENABLED") == "1"
+                                     and os.getenv("PRISMA_AI_OPTOUT_SYNC_ENABLED") == "1")
+                marketing_status = ("revoked" if revoked else "denied" if not receipt["marketing"]
+                                    else "granted" if marketing_enabled and body.owner_session_matched
+                                    else "unknown")
+                for purpose,status in [("service","granted"),("marketing",marketing_status)]:
                     old=db.scalar(select(Consent).where(Consent.contact_point_id==point.id,Consent.purpose==purpose))
                     if not old:
                         set_consent(db,point.id,purpose=purpose,status=status,evidence=body.event_id)
                 for profile in db.scalars(select(Profile).where(Profile.person_id==link.person_id,Profile.project_id==body.project_id)):
                     profile.extra={**(profile.extra or {}),"email_verified":True,"processing_consent":True,"marketing_consent_claimed":receipt["marketing"]}
-                    profile.tags=["ПРИЗМА AI","Email подтверждён","Личность не проверена"]
+                    profile.stopped = marketing_status != "granted"
+                    profile.tags=["ПРИЗМА AI","Email подтверждён","Личность не проверена",
+                                  "Рассылка разрешена" if marketing_status == "granted" else "Рассылка не разрешена"]
                 person_id=link.person_id
                 db.add(Interaction(id=uid(),person_id=person_id,project_id=body.project_id,contact_point_id=point.id,kind="diagnostic.contact_verified",direction="system",channel="email",evidence_status="verified",source_service="solo_pr",external_event_key=body.event_id,payload={"diagnostic_id":body.diagnostic_id,"verified_at":body.verified_at}))
             else:
