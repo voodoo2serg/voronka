@@ -1,5 +1,9 @@
 import type { Row } from './types';
 
+export class CrmApiError extends Error {
+  constructor(message: string, public readonly status: number) { super(message); this.name = 'CrmApiError'; }
+}
+
 /** Typed CRM API client. Prefers HttpOnly cookie session; Bearer kept for in-memory token after login. */
 export function createCrmApi(getToken: () => string, onUnauthorized: () => void) {
   return async function api(path: string, method = 'GET', body?: unknown, raw = false) {
@@ -26,7 +30,7 @@ export function createCrmApi(getToken: () => string, onUnauthorized: () => void)
         sessionStorage.removeItem('crm-token');
         onUnauthorized();
       }
-      throw new Error(message);
+      throw new CrmApiError(message || 'Не удалось выполнить действие', response.status);
     }
     return raw ? response.blob() : response.json();
   };
