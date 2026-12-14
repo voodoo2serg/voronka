@@ -53,6 +53,15 @@ const calls=[],failures=[];let server,browser;
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const url='http://127.0.0.1:'+server.address().port;
  if(process.argv.includes('--serve')){fs.writeFileSync(path.join(output,'fixture-server.json'),JSON.stringify({url,pid:process.pid}));console.log(JSON.stringify({url,pid:process.pid,isolated:true}));return;}
  const {chromium}=require(process.env.R2_PLAYWRIGHT_MODULE||'@playwright/test');browser=await chromium.launch({headless:true,...process.env.R2_CHROME_PATH?{executablePath:process.env.R2_CHROME_PATH}:{}});
+ for(const status of [403,500,503]){
+  const page=await browser.newPage();let failing=true;const redirects=[];
+  page.on('request',request=>{if(request.url().includes('/oidc/login'))redirects.push(request.url())});
+  await page.route('**/api/crm/me',route=>failing?route.fulfill({status,contentType:'application/json',body:JSON.stringify({detail:status===403?'Доступ отключён':'Проверка прав временно недоступна'})}):route.continue());
+  await page.goto(url);await page.getByRole('heading',{name:status===403?'Нет доступа к рабочему месту':'Рабочее место временно недоступно'}).waitFor();
+  assert.equal(redirects.length,0,'A failed /me must not restart SSO');
+  failing=false;await page.getByRole('button',{name:'Повторить проверку'}).click();await page.locator('.workspace').waitFor();
+  assert.equal(redirects.length,0,'Retry must use the existing session');await page.close();
+ }
   for(const width of [360,390,430,1440]){
   const page=await browser.newPage({viewport:{width,height:960}});page.on('pageerror',e=>failures.push(e.message));
   await page.goto(url);await page.locator('.workspace').waitFor();

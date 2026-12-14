@@ -9,7 +9,7 @@ import {CampaignDesk} from './sections/CampaignDesk';
 import {WorkspacePeople} from './sections/WorkspacePeople';
 import {mayNavigate} from './useUnsavedChanges';
 import './workspace.css';
-import { createCrmApi } from './api';
+import { createCrmApi, CrmApiError } from './api';
 import { FormModal } from './components/FormModal';
 import { HistoryTimeline } from './components/HistoryTimeline';
 import { LoginScreen } from './components/LoginScreen';
@@ -48,6 +48,8 @@ export default function Workspace() {
   const [token, setToken] = useState('');
   const [ready, setReady] = useState(false);
   const [sessionChecked, setSessionChecked] = useState(false);
+  const [sessionFailure, setSessionFailure] = useState<{status:number;message:string}|null>(null);
+  const [sessionRetry, setSessionRetry] = useState(0);
   const [helpOpen, setHelpOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [me, setMe] = useState<Row | null>(null);
@@ -345,19 +347,21 @@ export default function Workspace() {
     void act(async () => {
       try {
         const m = await api('/me');
+        setSessionFailure(null);
         setMe(m);
         // Keep current project if still allowed; otherwise leave empty until staff picks from board.
         // Fresh SSO with no deep-link must not auto-enter a project (home = board only).
         setPid((current) => (m.projects.some((p: Row) => p.id === current) ? current : ''));
         await loadHomeBoard().catch(() => setProjectBoard([]));
-      } catch {
+      } catch (e) {
         setMe(null);
-        setToken('');
+        if(e instanceof CrmApiError && e.status===401){setSessionFailure(null);setToken('');}
+        else setSessionFailure({status:e instanceof CrmApiError?e.status:0,message:e instanceof CrmApiError&&e.status<500?e.message:'Не удалось загрузить рабочее место. Повторите попытку.'});
       } finally {
         setSessionChecked(true);
       }
     });
-  }, [ready, token]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready, token, sessionRetry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Hash router: apply on login + listen for deep-links / back-forward.
   // CRM-R6: empty hash after SSO → #home (project cards), never contacts/WorkToday as face.
@@ -855,6 +859,7 @@ export default function Workspace() {
   function campaignForm() {goSection('campaigns');}
 
   if (!ready || !sessionChecked) return <main className="loading">Загрузка рабочего кабинета…</main>;
+  if (!me && sessionFailure) return <main className="login-screen"><section className="login-card" role="alert"><h1>{sessionFailure.status===403?'Нет доступа к рабочему месту':'Рабочее место временно недоступно'}</h1><p>{sessionFailure.message}</p><button className="primary full" disabled={busy} onClick={()=>setSessionRetry(value=>value+1)}>Повторить проверку</button></section></main>;
   if (!me)
     return (
       <LoginScreen
