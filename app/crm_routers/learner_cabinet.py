@@ -24,7 +24,7 @@ async def cabinet(request: Request):
         raise HTTPException(401, "Неверная подпись сайта")
     try:
         body = json.loads(raw)
-        if not isinstance(body, dict) or set(body) - {"identity", "operation", "text", "request_id", "order_id", "kind", "cursor", "message_id","course_id","workspace_id","publication_id","lesson_id","asset_id","range","certificate_id"}:
+        if not isinstance(body, dict) or set(body) - {"identity", "operation", "text", "request_id", "order_id", "kind", "cursor", "message_id","course_id","workspace_id","publication_id","lesson_id","asset_id","range","certificate_id","position","duration"}:
             raise ValueError()
     except (ValueError, TypeError):
         raise HTTPException(422, "Неверный запрос") from None
@@ -32,6 +32,12 @@ async def cabinet(request: Request):
     try:
         with Session.begin() as db:
             operation = body.get("operation")
+            if operation=='redeem_code':
+                from app.course_codes import redeem
+                return redeem(db,value,body.get('text'))
+            if operation=='lesson_bookmark':
+                from app.lesson_bookmarks import save
+                return save(db,value,body)
             if operation == "snapshot":
                 return service.snapshot(db, value)
             if operation in {'certificates','certificate'}:
@@ -52,6 +58,10 @@ async def cabinet(request: Request):
                 byte_range=body.get('range')
                 if byte_range is not None and (not isinstance(byte_range,str) or len(byte_range)>100):raise HTTPException(422,'Неверный диапазон')
                 pid,reference=learner_resource(db,value,body['workspace_id'],body['publication_id'],body['lesson_id'],body['asset_id'])
+                if reference['content_type'].startswith(('video/','audio/')):
+                    from app.private_material_stream import stream_original
+                    from starlette.concurrency import run_in_threadpool
+                    return await run_in_threadpool(stream_original,pid,reference,byte_range)
                 data,mime=fetch_original(pid,reference)
                 return private_file(data,mime,byte_range)
             if operation == "claim_orders":

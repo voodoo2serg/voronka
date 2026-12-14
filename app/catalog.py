@@ -141,7 +141,7 @@ def revision_payload(row):
     return {'id':row.id,'product_id':row.product_id,'project_id':row.project_id,'version':row.version,'sha256':row.sha256,'service':row.payload,'offer_text':offer_line(row.payload)}
 
 
-def publish(db,pid,actor,ids,seller):
+def publish(db,pid,actor,ids,seller,expected_version=0):
     check_enabled()
     db.scalar(select(Project).where(Project.id==pid).with_for_update())
     rows=list(db.scalars(select(CatalogRevision).where(CatalogRevision.id.in_(ids),CatalogRevision.project_id==pid)))
@@ -159,7 +159,9 @@ def publish(db,pid,actor,ids,seller):
         date=datetime.fromisoformat(seller.effective_at.replace('Z','+00:00'))
         if date.tzinfo is None or date>now():raise ValueError()
     except ValueError:raise HTTPException(422,'Дата вступления должна быть с часовым поясом, не в будущем')
-    version=(db.scalar(select(func.max(CatalogPublication.version)).where(CatalogPublication.project_id==pid)) or 0)+1
+    current=db.scalar(select(func.max(CatalogPublication.version)).where(CatalogPublication.project_id==pid)) or 0
+    if current!=expected_version:raise HTTPException(409,'Прайс уже изменён. Обновите редакцию и проверьте состав услуг перед публикацией.')
+    version=current+1
     publication_id=uid()
     payload={'schema':'solo-catalog/1','publication_id':publication_id,'project_id':pid,'version':version,
              'seller':seller.model_dump(),'items':[revision_payload(r) for r in sorted(rows,key=lambda r:r.product_id)]}
@@ -204,12 +206,12 @@ def next_part(db,order):
 
 
 def make_link(db,pid,revision_id,publication_id,days,profile_id='',order_id='',campaign_id=''):
-    check_enabled();rev,pub=active_revision(db,revision_id,publication_id)
+    check_enabled();rev,pub=active_revision(db,revision_id,publication_id,allow_archived=bool(order_id))
     if rev.project_id!=pid or (rev.payload['price_type'] not in ('fixed','free') and not order_id):raise HTTPException(422,'Для ссылки нужна фиксированная цена или согласованный заказ своего проекта')
     token=secrets.token_urlsafe(32);email='';part_index=0
     if order_id:
         order=db.get(Order,order_id)
-        if not order or order.project_id!=pid or order.snapshot.get('catalog',{}).get('revision_id')!=rev.id:raise HTTPException(404,'Заказ не найден')
+        if not order or order.project_id!=pid or order.snapshot.get('catalog',{}).get('revision_id')!=rev.id or order.snapshot.get('catalog',{}).get('publication_id')!=pub.id:raise HTTPException(404,'Заказ не найден')
         email=db.get(Profile,order.profile_id).email
         part_index,_=next_part(db,order)
     elif profile_id:

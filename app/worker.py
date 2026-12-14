@@ -149,6 +149,24 @@ def outgoing():
             if not recipient or str(recipient.chat_id) != str(row.chat_id):
                 row.status, row.error = "cancelled", "recipient_permission_or_address_changed"
                 return True
+        if row.payload.get('session_guard'):
+            from app.crm_routers.course_reminders import check_guard
+            guard=check_guard(db,row.payload['session_guard'])
+            if guard is False:
+                row.status,row.error='cancelled','session_changed_or_access_revoked'
+                return True
+            if guard is None:
+                row.due_at=now()+timedelta(seconds=60)
+                row.error='session_verification_unavailable'
+                return True
+        from app.certificate_delivery import validate as validate_certificate_delivery
+        if not validate_certificate_delivery(db,row):
+            row.status,row.error='cancelled','certificate_or_recipient_access_changed'
+            return True
+        from app.course_code_delivery import allowed as code_delivery_allowed
+        if not code_delivery_allowed(db,row):
+            row.status,row.error='cancelled','code_or_recipient_access_changed'
+            return True
         # Per-bot cap complements the existing per-chat cap; platform 429 still wins.
         bucket = f"bot-rate:{connection.id}:{int(time.time())}"
         count = cache.incr(bucket)
@@ -158,6 +176,8 @@ def outgoing():
             return False
         try:
             payload = resolved_payload(db, connection, row.payload)
+            from app.course_code_delivery import resolve as resolve_code
+            payload=resolve_code(db,payload)
         except DeliveryRejected as error:
             row.status, row.error = "failed", str(error)
             return True
@@ -186,6 +206,9 @@ def outgoing():
         contact_id = db.get(Identity, row.identity_id).contact_id if row.identity_id else None
         event(db, "message." + status, row.connection_id, contact_id, row.run_id,
             outbox_id=rid, external_message_id=row.external_message_id)
+        if row.payload.get('_course_code_id'):
+            from app.inbox_service import on_outbox
+            on_outbox(db,row)
         if status in {"failed", "unknown"} and contact_id:
             try:
                 from sqlalchemy import select as sa_select

@@ -2,6 +2,12 @@
 from fastapi import APIRouter
 from app.crm_routers.learner_cabinet import router as learner_cabinet_router
 from app.crm_routers.workspace import router as workspace_router
+from app.crm_routers.sales import router as sales_router
+from app.crm_routers.course_calendar import router as course_calendar_router
+from app.crm_routers.course_reminders import router as course_reminders_router
+from app.crm_routers.certificate_preview import router as certificate_preview_router
+from app.crm_routers.certificate_reissue import router as certificate_reissue_router
+from app.crm_routers.course_codes import router as course_codes_router
 
 from app.crm_routers.auth_staff import router as auth_staff_router
 from app.crm_routers.oidc_staff import router as oidc_staff_router
@@ -72,6 +78,12 @@ def build_router() -> APIRouter:
     router.include_router(integrations_router)
     router.include_router(learner_cabinet_router)
     router.include_router(workspace_router)
+    router.include_router(sales_router)
+    router.include_router(course_calendar_router)
+    router.include_router(course_reminders_router)
+    router.include_router(certificate_preview_router)
+    router.include_router(certificate_reissue_router)
+    router.include_router(course_codes_router)
     router.include_router(reconcile_router)
     router.include_router(connections_hub_router)
     router.include_router(ai_config_router)

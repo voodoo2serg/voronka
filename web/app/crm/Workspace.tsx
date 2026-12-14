@@ -29,8 +29,10 @@ import PrivacyInbox from './sections/PrivacyInbox';
 import './activity-board.css';
 import { ConnectionsVaultSection } from './sections/ConnectionsVaultSection';
 import { MediaLibrarySection } from './sections/MediaLibrarySection';
+import SalesOrders from './sections/SalesOrders';
 import { PaymentsSection } from './sections/PaymentsSection';
 import { PriceListSection } from './sections/PriceListSection';
+import {CodeBatchesSection} from './sections/CodeBatchesDesk';
 import { ProjectCoursesPanel } from './sections/ProjectCoursesPanel';
 import {CourseWorkspaceDesk} from './sections/CourseWorkspaceDesk';
 import { ProjectSalesDashboard } from './sections/ProjectSalesDashboard';
@@ -1112,7 +1114,7 @@ export default function Workspace() {
                       }
                     />
                   )}
-<CourseWorkspaceDesk key={pid} api={api} pid={pid} courses={Array.isArray(dashboard?.courses)?dashboard.courses:[]} busy={busy} onBusy={act} onNotice={setNotice} canEdit={me.role==='owner'||me.role==='editor'}/>
+<CourseWorkspaceDesk connections={overview.connections||[]} calendarCanEdit={me.role==='owner'} key={pid} api={api} pid={pid} courses={Array.isArray(dashboard?.courses)?dashboard.courses:[]} busy={busy} onBusy={act} onNotice={setNotice} canEdit={me.role==='owner'||me.role==='editor'}/>
 <div className="project-actions"><button onClick={()=>goSection('readiness')}>Подготовка курса</button><a href="https://solo-pr.ru/account" target="_blank" rel="noreferrer">Мой кабинет слушателя ↗</a></div></>}
               {section === 'home' && (
                 <ProjectsBoardSection
@@ -1618,6 +1620,7 @@ export default function Workspace() {
                   </footer>
                 </>
               )}
+              {section==='codes'&&me.role==='owner'&&<CodeBatchesSection key={pid} api={api} pid={pid} connections={overview.connections||[]}/>}
               {section === 'products' && <><PriceListSection api={api} pid={pid} isOwner={me.role==='owner'} profiles={contacts}/><details className="panel"><summary>Привязки прежних продуктов к курсам и проектам</summary>{products.map(p=>{const linked:Row[]=Array.isArray(p.course_projects)?p.course_projects:[];return <article key={p.id}><b>{p.name}</b><p>Проект: {linked.find(x=>String(x.project_id)===pid)?.project_name||dashboard?.name}</p>{linked.filter(x=>String(x.project_id)!==pid).length>0&&<p>Также в проектах: {linked.filter(x=>String(x.project_id)!==pid).map(x=>x.project_name).join(', ')}</p>}<p>Курс Обучение: {p.config?.course_id||'не привязан'}</p></article>})}</details></>}
               {section === 'tasks' && (
                 <section className="panel table-scroll">
@@ -1682,61 +1685,8 @@ export default function Workspace() {
               )}
               {section === 'orders' && (
                 <>
-                  <section className="panel table-scroll">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Заказ</th>
-                          <th>Клиент</th>
-                          <th>Итого</th>
-                          <th>Оплачено</th>
-                          <th>Остаток / просрочка</th>
-                          <th>Действия</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {orders.map((o) => (
-                          <tr key={o.id}>
-                            <td>
-                              <b>{o.snapshot.name}</b>
-                              <small>
-                                {o.id.slice(0, 8)} · {stateNames[o.state]}
-                                {o.snapshot.promo ? ' · ' + o.snapshot.promo : ''}
-                              </small>
-                              {o.snapshot.discount_minor > 0 && <small>Скидка {money(o.snapshot.discount_minor)}</small>}
-                            </td>
-                            <td>{clientName(o.profile_id)}</td>
-                            <td>{money(o.total_minor)}</td>
-                            <td>{money(o.paid_minor)}</td>
-                            <td>
-                              {money(o.balance_minor)}
-                              {o.overdue_minor > 0 && <small className="danger-text">Просрочено {money(o.overdue_minor)}</small>}
-                              {o.installments.map((p: Row, i: number) => (
-                                <small key={i}>
-                                  {date(p.due_at)} · {money(p.amount_minor)}
-                                </small>
-                              ))}
-                            </td>
-                            <td>
+                  <SalesOrders key={pid} api={api} pid={pid} refresh={orders} onPerson={id=>void act(()=>showContact(id))} actions={o=>(
                               <div className="button-stack">
-                                <button
-                                  onClick={() =>
-                                    void act(async () => {
-                                      const r = await api('/orders/' + o.id + '/robokassa', 'POST');
-                                      window.open(r.url, '_blank', 'noopener,noreferrer');
-                                      setNotice(r.test ? 'Открыта тестовая оплата. Она не выдаёт рабочие права.' : 'Ссылка оплаты открыта');
-                                    })
-                                  }
-                                >
-                                  Ссылка Robokassa
-                                </button>
-                                <button onClick={() => void act(async () => {
-                                  const r = await api('/orders/' + o.id + '/yookassa', 'POST', {request_key: crypto.randomUUID()});
-                                  setNotice(`Ссылка ЮKassa${r.test ? ' (тестовая)' : ''}: ${r.url}`);
-                                  await navigator.clipboard?.writeText(r.url).catch(() => undefined);
-                                })}>
-                                  Ссылка ЮKassa (скопировать)
-                                </button>
                                 {me.role === 'owner' && (
                                   <>
                                     <button onClick={() => paymentForm(o)}>Учесть оплату</button>
@@ -1769,14 +1719,7 @@ export default function Workspace() {
                                 >
                                   Отменить
                                 </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    {!orders.length && <div className="empty">Создайте заказ по активному продукту из карточки клиента.</div>}
-                  </section>
+                              </div>                  )}/>
                   <section className="panel promo-panel">
                     <div className="panel-title">
                       <h2>Промокоды</h2>

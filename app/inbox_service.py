@@ -59,7 +59,15 @@ def project_for_identity(db,identity):
     connection=db.get(Connection,identity.connection_id);return connection.project_id if connection else None
 
 def on_outbox(db,row,ticket_id=None):
-    if not enabled() or not row.identity_id or (row.payload or {}).get('type')=='ack':return
+    if not enabled() or (row.payload or {}).get('type')=='ack':return
+    if not row.identity_id:
+        profile=db.get(Profile,(row.payload or {}).get('_course_code_profile_id')) if row.payload.get('_course_code_profile_id') else None
+        connection=db.get(Connection,row.connection_id)
+        if not profile or not profile.person_id or not connection or connection.platform!='email' or connection.project_id!=profile.project_id:return
+        return append(db,person_id=profile.person_id,project_id=profile.project_id,category='communication',topic='email:'+profile.id+':'+connection.id,
+            subject='Письмо с кодом · '+(profile.name or 'Участник'),source_key='outbox:'+row.id,source_type='outbox',source_id=row.id,direction='outbound',channel='email',
+            body=str(row.payload.get('text') or 'Отправка персонального кода').replace('{code}','[персональный код]'),at=row.created_at,contact_id=profile.contact_id,delivery=row.status,
+            payload={'code_id':row.payload.get('_course_code_id')})
     identity=db.get(Identity,row.identity_id)
     if not identity:return
     p=identity_person(db,identity);c=db.get(Connection,identity.connection_id)

@@ -124,7 +124,11 @@ def snapshot(db,value):
     rows=list(db.scalars(message_query(value,person).order_by(TicketMessage.occurred_at.desc(),TicketMessage.id.desc()).limit(101))) if person else []
     # Course discovery is independent of the first page of purchase history.
     course_orders=list(db.scalars(owned_order_query(value,person).where(Order.state!='cancelled',Order.id.in_(select(AccessGrant.order_id).where(AccessGrant.capability.in_(['course.view','course.enter','video.play']),or_(AccessGrant.expires_at.is_(None),AccessGrant.expires_at>now()))))))
-    courses=[{'id':o['course_id'],'title':o['title']} for o in order_payloads(db,course_orders) if o['access_granted'] and o['course_id']]
+    courses=[]
+    for order,data in zip(course_orders,order_payloads(db,course_orders)):
+        if not data['access_granted'] or not data['course_id']:continue
+        native_ids=set(db.scalars(select(AccessGrant.resource).where(AccessGrant.order_id==order.id,AccessGrant.capability.in_(['course.view','course.enter']),or_(AccessGrant.expires_at.is_(None),AccessGrant.expires_at>now()))))
+        courses.append({'id':data['course_id'],'title':data['title'],'lms_course_id':next(iter(native_ids)) if len(native_ids)==1 else None})
     return {'courses':courses,'orders':order_payloads(db,orders[:200]),'messages':message_payloads(rows[:100]),'orders_cursor':cursor(value,'orders',inbox_service.aware(orders[199].created_at),orders[199].id) if len(orders)>200 else None,'messages_cursor':cursor(value,'messages',inbox_service.aware(rows[99].occurred_at),rows[99].id) if len(rows)>100 else None,'unread_count':unread_count(db,value,person),'can_claim_orders':True}
 
 

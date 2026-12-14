@@ -439,7 +439,7 @@ def upload_project_asset(
     voronka_project_id: str,
     content_kind: str,
     filename: str,
-    data: bytes,
+    data: Any,
     content_type: str | None = None,
     title: str | None = None,
     body_text: str | None = None,
@@ -474,7 +474,7 @@ def upload_project_asset(
     files = {"file": (filename or "upload", data, ctype)}
     url = f"{_signal_api_base()}/internal/media"
     try:
-        with httpx.Client(timeout=60.0) as client:
+        with httpx.Client(timeout=60.0 if isinstance(data,bytes) else 600.0,follow_redirects=False) as client:
             resp = client.post(url, headers=_signal_internal_headers(), data=form, files=files)
     except httpx.HTTPError as exc:
         raise SignalMediaError("signal_internal_unreachable", str(exc)) from exc

@@ -234,6 +234,15 @@ async def upload_signal_media(
     with Session() as db:
         project_access(db, admin, pid)
     kind = (content_kind or "").strip().lower()
+    if kind=='file' and file is not None and (file.size or 0)>64*1024*1024:
+        if file.size>500_000_000:raise HTTPException(413,'Видео: максимум 500 МБ (0,5 ГБ)')
+        from starlette.concurrency import run_in_threadpool
+        await file.seek(0)
+        try:
+            row=await run_in_threadpool(signal_media.upload_project_asset,voronka_project_id=pid,content_kind=kind,filename=file.filename or 'video.mp4',data=file.file,
+                content_type=file.content_type,title=title,body_text=body_text,brand_id=brand_id)
+        except signal_media.SignalMediaError as exc:raise _http_from_signal(exc) from exc
+        return _cms_item_from_create(row,project_id=pid)
     max_bytes=64*1024*1024 if kind=='file' else 8*1024*1024
     raw = await file.read(max_bytes+1) if file is not None else b""
     if len(raw)>max_bytes:raise HTTPException(413,'Файл слишком большой: до 64 МБ для учебного файла, до 8 МБ для изображения')

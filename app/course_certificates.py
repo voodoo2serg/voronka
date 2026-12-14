@@ -26,8 +26,7 @@ def full_name(value):
 
 
 def prior_certificate(db,person_id,course_id):
-    key='certificate:'+hashlib.sha256((person_id+':'+course_id).encode()).hexdigest()
-    return db.scalar(select(IntegrationInbox).where(IntegrationInbox.source=='certificates',IntegrationInbox.event_key==key))
+    return course_launch.latest_certificate(db,person_id,course_id)
 
 
 def native_eligible(db,profile,course_id):
@@ -35,7 +34,7 @@ def native_eligible(db,profile,course_id):
     return any(p.id==profile.id and grant.resource==course_id for p,order,grant in course_launch.eligible(db,profile.email or ''))
 
 
-def issue_one(db,admin,pid,course_id,publication,template,profile_id,name,grade,confirm_completion):
+def issue_one(db,admin,pid,course_id,publication,template,profile_id,name,grade,confirm_completion,grade_evidence=None):
     profile=get_profile(db,admin,profile_id)
     if profile.project_id!=pid:raise HTTPException(404,'Человек относится к другому проекту')
     if not profile.person_id:raise HTTPException(409,'Контакт ещё не связан с карточкой человека')
@@ -51,11 +50,11 @@ def issue_one(db,admin,pid,course_id,publication,template,profile_id,name,grade,
         return existing,True
     snapshot={'publication_id':publication.id,'template_id':template['id'],'definition':template}
     if native_eligible(db,profile,course_id):
-        row=course_launch.issue(db,profile.email,course_id,name,template=snapshot,grade=grade,actor_id=admin.telegram_id)
+        row=course_launch.issue(db,profile.email,course_id,name,template=snapshot,grade=grade,actor_id=admin.telegram_id,grade_evidence=grade_evidence)
     else:
         if not confirm_completion:raise HTTPException(409,'Подтвердите окончание курса для ручной выдачи')
         row=course_launch.create_certificate(db,profile,course_id,name,email=profile.email or '',course_title=publication.content['title'],
-            template=snapshot,grade=grade,actor_id=admin.telegram_id,basis='staff_confirmation')
+            template=snapshot,grade=grade,actor_id=admin.telegram_id,basis='staff_confirmation',grade_evidence=grade_evidence)
     return row,False
 
 
