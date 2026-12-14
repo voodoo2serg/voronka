@@ -99,11 +99,14 @@ async def certificates(req:Request):
         existing=[row for row in db.scalars(select(IntegrationInbox).where(IntegrationInbox.source=='certificates',IntegrationInbox.state=='issued'))
             if row.payload.get('email','').lower()==email and row.payload.get('course_id')==b.course_id and row.payload.get('completion_basis')=='staff_confirmation']
         if existing:
-            if len(existing)!=1:raise HTTPException(409,'Связь сертификата неоднозначна; обратитесь к организатору')
-            if existing[0].payload['full_name']!=name:raise HTTPException(409,'Сертификат уже выдан с другим ФИО; обратитесь к организатору')
+            people={row.payload.get('person_id') for row in existing}
+            if None in people or len(people)!=1:raise HTTPException(409,'Связь сертификата неоднозначна; обратитесь к организатору')
+            latest=service.latest_certificate(db,next(iter(people)),b.course_id)
+            if not latest or not service.certificate_available(db,latest):raise HTTPException(409,'Актуальный сертификат недоступен')
+            if latest.payload['full_name']!=name:raise HTTPException(409,'Сертификат уже выдан с другим ФИО; обратитесь к организатору')
             from app.privacy_guard import assert_allowed
             assert_allowed(db,email=email)
-            return service.certificate_public(existing[0])
+            return service.certificate_public(latest)
         return service.certificate_public(service.issue(db,email,b.course_id,name))
 
 class Resend(deps.Body):

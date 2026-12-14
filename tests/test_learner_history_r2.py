@@ -31,7 +31,10 @@ def test_order_history_stable_ties_ownership_and_old_payment(cabinet):
     with cabinet.db.begin() as db:
         record=db.get(Order,old);record.snapshot={**record.snapshot,'config':{'site_course_id':'old-course'}}
         db.add(AccessGrant(id=str(uuid4()),order_id=old,resource='old-course',capability='course.view',min_paid_percent=0))
-    assert {'id':'old-course','title':next(r['title'] for r in second['items'] if r['id']==old)} in send(cabinet).json()['courses']
+    courses=send(cabinet).json()['courses']
+    restored=next(r for r in courses if r['id']=='old-course')
+    assert restored['title']==next(r['title'] for r in second['items'] if r['id']==old)
+    assert restored['lms_course_id']=='old-course'
     assert send(cabinet,subject=OTHER).json()['courses']==[]
     with patch('app.yookassa.checkout',AsyncMock(return_value={'url':'https://payment.example.test/checkout'})) as checkout:
         r=send(cabinet,'pay',order_id=old,request_id=str(uuid4()))

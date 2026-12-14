@@ -251,6 +251,8 @@ def add_order(pid: str, body: OrderBody, admin=Depends(crm_actor)):
             promo = db.scalar(select(Promo).where(Promo.project_id == pid, Promo.code == body.promo_code.strip().upper()).with_for_update())
             if not promo or not promo.active or promo.reserved >= promo.max_uses:
                 raise HTTPException(409, "Промокод недоступен")
+            from app.course_codes import check_native_promo
+            check_native_promo(db,promo,profile,product)
             discount = total * promo.percent // 100
             promo.reserved += 1
         total -= discount

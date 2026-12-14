@@ -55,6 +55,7 @@ class Draft(deps.Body):
 class Publish(deps.Body):
     revision_ids: list[str] = Field(min_length=1,max_length=200)
     seller: catalog.Seller
+    expected_version:int=Field(default=0,ge=0,strict=True)
 
 class Link(deps.Body):
     revision_id: str
@@ -164,7 +165,7 @@ def publish(pid:str,body:Publish,admin=Depends(deps.crm_actor)):
     deps.staff_owner(admin)
     with deps.Session.begin() as db:
         project_access(db,admin,pid)
-        row=catalog.publish(db,pid,admin.telegram_id,body.revision_ids,body.seller)
+        row=catalog.publish(db,pid,admin.telegram_id,body.revision_ids,body.seller,body.expected_version)
         audit(db,admin,'catalog.publication_requested',publication_id=row.id,sha256=row.sha256,project_id=pid)
         return {'id':row.id,'sha256':row.sha256,'state':row.state}
 

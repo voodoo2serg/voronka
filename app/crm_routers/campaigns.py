@@ -324,6 +324,8 @@ def launch_campaign(cid: str, admin=Depends(crm_actor)):
             }
             if asset:
                 payload["asset_id"] = asset.id
+            if campaign.report.get('preparation',{}).get('session_guard'):
+                payload['session_guard']=campaign.report['preparation']['session_guard']
             out = Outbox(
                 id=uid(),
                 connection_id=identity.connection_id,

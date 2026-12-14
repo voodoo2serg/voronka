@@ -24,6 +24,13 @@ class Lesson(Body):
     resources:list[MaterialRef]=Field(default_factory=list,max_length=20)
 
 
+class CertificateGradePolicy(Body):
+    source:str=Field(default='openolat_total',pattern=r'^openolat_total$')
+    scale:int=Field(default=100,ge=1,le=1000)
+    decimals:int=Field(default=1,ge=0,le=3)
+    rounding:str=Field(default='half_up',pattern=r'^(half_up|down)$')
+
+
 class CertificateTemplate(Body):
     id:str=Field(min_length=1,max_length=64,pattern=r'^[A-Za-z0-9_-]+$')
     name:str=Field(min_length=1,max_length=200)
@@ -31,6 +38,7 @@ class CertificateTemplate(Body):
     course_title:str=Field(default='',max_length=200)
     hours:float|None=Field(default=None,ge=0,le=10000,allow_inf_nan=False)
     background:MaterialRef|None=None
+    grade_policy:CertificateGradePolicy|None=None
 
 
 class CourseContent(Body):
@@ -125,6 +133,11 @@ def learner_materials(db,value,course_id):
         lessons=[{'id':lesson['id'],'title':lesson['title'],'text':lesson['text'],'resources':[
             {'asset_id':resource['asset_id'],'title':resource['title'],'content_type':resource['content_type'],'byte_size':resource['byte_size']} for resource in lesson['resources']]} for lesson in publication.content['lessons']]
         rows.append({'workspace_id':workspace.id,'publication_id':publication.id,'title':publication.content['title'],'introduction':publication.content['introduction'],'lessons':lessons})
+        from app.lesson_bookmarks import get as bookmark
+        for lesson in lessons:
+            for resource in lesson['resources']:
+                if resource['content_type'].startswith(('video/','audio/')):
+                    resource['bookmark']=bookmark(db,value,workspace.id,publication.id,lesson['id'],resource['asset_id'])
     return {'items':rows}
 
 

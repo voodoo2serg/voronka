@@ -7,6 +7,7 @@ export const sections: [string, string][] = [
   ['inbox', 'Диалоги'],
   ['deals', 'Сделки'],
   ['products', 'Услуги и цены'],
+  ['codes', 'Коды и приглашения'],
   ['tasks', 'Работа и сессии'],
   ['orders', 'Финансы'],
   ['payments', 'Платежи'],
