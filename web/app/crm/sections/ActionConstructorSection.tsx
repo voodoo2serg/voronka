@@ -8,6 +8,7 @@ import {
 } from '../portals';
 import type { ApiFn, Row } from '../types';
 import {ChainRuns} from './ChainRuns';
+import {ChainToolSettings} from '../components/ChainToolSettings';
 
 type NodeRow = {
   id: string;
@@ -101,10 +102,7 @@ function channelLabel(
     const row = vaultMessaging.find((v) => String(v.id) === vid);
     return row ? String(row.label) : 'Telegram · бот не выбран';
   }
-  if (node.kind === 'payment') {
-    const row = vaultPayment.find((v) => String(v.id) === vid);
-    return row ? String(row.label) : 'Оплата · подключение не выбрано';
-  }
+  if (node.kind === 'payment') return String(node.config.payment_service_name || (node.config.url ? 'Ссылка оплаты' : 'Оплата · выберите услугу'));
   return String(node.kind);
 }
 
@@ -113,7 +111,7 @@ function kindNeedsSender(kind: string): boolean {
 }
 
 function kindHasActionDetails(kind: string): boolean {
-  return kind === 'payment' || kind === 'code' || kind === 'wait';
+  return kind === 'survey' || kind === 'payment' || kind === 'code' || kind === 'wait';
 }
 
 /** Empty vault → short CTA to Подключения (no credential forms on #today). */
@@ -333,8 +331,6 @@ export function ActionConstructorSection({
   }
 
   const nodeKinds = ((meta?.node_kinds as Row[] | undefined) || []).filter((k) => k?.id);
-  const paymentProviders = (meta?.payment_providers as Row[] | undefined) || [];
-  const tariffModes = (meta?.tariff_modes as Row[] | undefined) || [];
 
   function addNodeKind(kindId: string, atIndex?: number) {
     const kindMeta = nodeKinds.find((k) => String(k.id) === kindId);
@@ -344,7 +340,7 @@ export function ActionConstructorSection({
       kind: kindId,
       title: label,
       config: {
-        ...(kindId === 'payment' ? { provider: 'robokassa', tariff_mode: 'fixed' } : {}),
+        ...(kindId === 'payment' ? { link_mode: 'catalog' } : {}),
       },
       media_asset_id: null,
       from_address: null,
@@ -389,7 +385,7 @@ export function ActionConstructorSection({
   async function persistChain() {
     const body={name,nodes,branch_id:branchId||null};
     const row=chainId?await api(`/action-chains/${chainId}`,'PATCH',{...body,branch_id:branchId||'',revision}):await api(`/projects/${pid}/action-chains`,'POST',body);
-    setRevision(row.revision);setChainId(row.id);setIsBase(!!row.is_base);setBranchId(row.branch_id||'');return row;
+    setRevision(row.revision);setChainId(row.id);setIsBase(!!row.is_base);setBranchId(row.branch_id||'');persistDraft({chainId:row.id,revision:row.revision,isBase:!!row.is_base,nodes:row.nodes});return row;
   }
   async function saveChain(){await onBusy(async()=>{await persistChain();await refresh();onNotice('Цепочка сохранена')})}
   async function publishChain(){await onBusy(async()=>{const saved=await persistChain();const row=await api(`/action-chains/${saved.id}/publish`,'POST');setRevision(row.revision);onNotice('Версия цепочки опубликована. Текущие запуски сохраняют свою версию.');await refresh()})}
@@ -567,7 +563,8 @@ export function ActionConstructorSection({
                 <b>Детали действия</b>
                 <small>
                   {node.kind === 'payment'
-                    ? 'Провайдер и тариф'
+                    ? 'Услуга и ссылка'
+                    : node.kind === 'survey' ? 'Форма или вопрос в Telegram'
                     : node.kind === 'code'
                       ? 'Код / доступ'
                       : 'Пауза'}
@@ -581,6 +578,7 @@ export function ActionConstructorSection({
   }
 
   function SquareSender({ index, node }: { index: number; node: NodeRow }) {
+    if(node.kind==='survey')return <div className="constructor-square-sender"><button type="button" className="link" onClick={()=>selectStep(index,'action')}>Настроить опрос</button><span className="fine">{node.config.survey_mode==='web'?'Форма сайта':'Вопрос в Telegram'}</span></div>;
     if (!kindNeedsSender(node.kind)) {
       return (
         <div className="constructor-square-sender muted">
@@ -670,52 +668,7 @@ export function ActionConstructorSection({
       );
     }
 
-    // payment
-    if (!vaultPayment.length) {
-      return (
-        <div className="constructor-square-sender">
-          <span className="eyebrow">ОПЛАТА</span>
-          <VaultEmptyCta onOpenConnections={onOpenConnections} />
-        </div>
-      );
-    }
-    return (
-      <div className="constructor-square-sender">
-        <label>
-          <span className="eyebrow">ОПЛАТА</span>
-          <select
-            value={String(node.config.vault_id || '')}
-            onChange={(e) => {
-              const vid = e.target.value;
-              const row = vaultPayment.find((v) => String(v.id) === vid);
-              const provider = row
-                ? String(row.type)
-                : String(node.config.provider || 'robokassa');
-              updateNode(index, {
-                config: {
-                  ...node.config,
-                  vault_id: vid || null,
-                  provider:
-                    provider === 'yookassa'
-                      ? 'yookassa'
-                      : provider === 'robokassa'
-                        ? 'robokassa'
-                        : node.config.provider,
-                },
-              });
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <option value="">Платёж из подключения…</option>
-            {vaultPayment.map((v) => (
-              <option key={String(v.id)} value={String(v.id)}>
-                {String(v.label)} · {String(v.type_label || v.type)}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-    );
+    return <div className="constructor-square-sender"><button type="button" className="link" onClick={()=>selectStep(index,'action')}>Настроить оплату</button><span className="fine">{String(node.config.payment_service_name|| (node.config.url?'Ссылка добавлена':'Выберите услугу или ссылку'))}</span></div>;
   }
 
   return (
@@ -1097,13 +1050,14 @@ export function ActionConstructorSection({
                   />
                 </label>
 
+                {['survey','payment'].includes(current.kind)&&<ChainToolSettings key={pid+':'+current.id} api={api} pid={pid} nodeId={current.id} kind={current.kind} config={current.config} beforeLeave={()=>persistDraft()} onPatch={values=>setNodes(prev=>prev.map(n=>n.id===current.id?{...n,config:{...n.config,...values}}:n))}/>}
                 {['email','telegram'].includes(current.kind)&&<label>Подключение для доставки<select value={String(current.config.connection_id||'')} onChange={e=>updateNode(selected,{config:{...current.config,connection_id:e.target.value||undefined}})}><option value="">Подключение запуска</option>{((meta?.delivery_connections||[]) as Row[]).filter(c=>c.active&&c.platform===current.kind&&c.role!=='channel').map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
-                {current.kind==='survey'&&<><label>Имя ответа для условий<input value={String(current.config.key||'q_'+current.id)} onChange={e=>updateNode(selected,{config:{...current.config,key:e.target.value}})}/></label><label>Вопрос<textarea rows={3} value={String(current.config.question||current.config.body||current.title)} onChange={e=>updateNode(selected,{config:{...current.config,question:e.target.value}})}/></label><label>Варианты ответа, по одному на строке<textarea rows={4} value={Array.isArray(current.config.options)?current.config.options.join('\n'):'Да\nНет'} onChange={e=>updateNode(selected,{config:{...current.config,options:e.target.value.split('\n')}})}/></label></>}
-                {current.kind==='condition'&&<><label>Ответ на вопрос<select value={String(current.config.key||'')} onChange={e=>updateNode(selected,{config:{...current.config,key:e.target.value}})}><option value="">Выберите вопрос</option>{nodes.filter(n=>n.kind==='survey').map(n=><option key={n.id} value={String(n.config.key||'q_'+n.id)}>{n.title}</option>)}</select></label><label>Ответ равен<input value={String(current.config.equals??'')} onChange={e=>updateNode(selected,{config:{...current.config,equals:e.target.value}})}/></label>{['yes','no'].map(branch=><label key={branch}>{branch==='yes'?'Если да':'Если нет'}<select value={String(current.config[branch]||'')} onChange={e=>updateNode(selected,{config:{...current.config,[branch]:e.target.value}})}><option value="">Выберите шаг</option>{nodes.filter(n=>n.id!==current.id).map(n=><option key={n.id} value={n.id}>{n.title}</option>)}<option value="finish">Завершить</option></select></label>)}</>}
+                {current.kind==='survey'&&current.config.survey_mode!=='web'&&<><label>Имя ответа для условий<input value={String(current.config.key||'q_'+current.id)} onChange={e=>updateNode(selected,{config:{...current.config,key:e.target.value}})}/></label><label>Вопрос<textarea aria-label="Вопрос в Telegram" rows={3} value={String(current.config.question||current.config.body||current.title)} onChange={e=>updateNode(selected,{config:{...current.config,question:e.target.value}})}/></label><label>Варианты ответа, по одному на строке<textarea aria-label="Варианты ответа, по одному на строке" rows={4} value={Array.isArray(current.config.options)?current.config.options.join('\n'):'Да\nНет'} onChange={e=>updateNode(selected,{config:{...current.config,options:e.target.value.split('\n')}})}/></label></>}
+                {current.kind==='condition'&&<><label>Ответ на вопрос<select value={String(current.config.key||'')} onChange={e=>updateNode(selected,{config:{...current.config,key:e.target.value}})}><option value="">Выберите вопрос</option>{nodes.filter(n=>n.kind==='survey'&&n.config.survey_mode!=='web').map(n=><option key={n.id} value={String(n.config.key||'q_'+n.id)}>{n.title}</option>)}</select></label><label>Ответ равен<input value={String(current.config.equals??'')} onChange={e=>updateNode(selected,{config:{...current.config,equals:e.target.value}})}/></label>{['yes','no'].map(branch=><label key={branch}>{branch==='yes'?'Если да':'Если нет'}<select value={String(current.config[branch]||'')} onChange={e=>updateNode(selected,{config:{...current.config,[branch]:e.target.value}})}><option value="">Выберите шаг</option>{nodes.filter(n=>n.id!==current.id).map(n=><option key={n.id} value={n.id}>{n.title}</option>)}<option value="finish">Завершить</option></select></label>)}</>}
                 {!['finish','condition'].includes(current.kind)&&<label>Следующий шаг<select value={String(current.config.next||'')} onChange={e=>updateNode(selected,{config:{...current.config,next:e.target.value||undefined}})}><option value="">Следующий на холсте</option>{nodes.filter(n=>n.id!==current.id).map(n=><option key={n.id} value={n.id}>{n.title}</option>)}<option value="finish">Завершить</option></select></label>}
-                {['payment','code'].includes(current.kind)&&<label>{current.kind==='payment'?'Ссылка на оплату':'Ссылка на доступ'}<input type="url" value={String(current.config.url||'')} onChange={e=>updateNode(selected,{config:{...current.config,url:e.target.value}})} placeholder="https://"/></label>}
+                {current.kind==='code'&&<label>Ссылка на доступ<input type="url" value={String(current.config.url||'')} onChange={e=>updateNode(selected,{config:{...current.config,url:e.target.value}})} placeholder="https://"/></label>}
                 {current.kind==='wait'&&<label className="row"><input type="checkbox" checked={!!current.config.cancel_on_reply} onChange={e=>updateNode(selected,{config:{...current.config,cancel_on_reply:e.target.checked}})}/>Прервать паузу при ответе человека</label>}
-                {(editorFocus === 'message' || !kindHasActionDetails(current.kind)) && (
+                {(current.kind==='survey' || editorFocus === 'message' || !kindHasActionDetails(current.kind)) && (
                   <label>
                     Сообщение
                     <textarea
@@ -1142,79 +1096,6 @@ export function ActionConstructorSection({
                       placeholder={current.kind === 'wait' ? 'например 60' : '0'}
                     />
                   </label>
-                )}
-
-                {(editorFocus === 'action' || current.kind === 'payment') && current.kind === 'payment' && (
-                  <>
-                    <label>
-                      Провайдер
-                      <select
-                        value={String(current.config.provider || 'robokassa')}
-                        onChange={(e) =>
-                          updateNode(selected, {
-                            config: { ...current.config, provider: e.target.value },
-                          })
-                        }
-                      >
-                        {(paymentProviders.length
-                          ? paymentProviders
-                          : [
-                              { id: 'robokassa', label: 'Robokassa' },
-                              { id: 'yookassa', label: 'ЮKassa' },
-                            ]
-                        ).map((p) => (
-                          <option key={String(p.id)} value={String(p.id)}>
-                            {String(p.label || p.id)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Тариф
-                      <select
-                        value={String(current.config.tariff_mode || 'fixed')}
-                        onChange={(e) =>
-                          updateNode(selected, {
-                            config: { ...current.config, tariff_mode: e.target.value },
-                          })
-                        }
-                      >
-                        {(tariffModes.length
-                          ? tariffModes
-                          : [
-                              { id: 'fixed', label: 'Фиксированный тариф' },
-                              { id: 'open', label: 'Открытая сумма' },
-                            ]
-                        ).map((t) => (
-                          <option key={String(t.id)} value={String(t.id)}>
-                            {String(t.label || t.id)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {String(current.config.tariff_mode || 'fixed') === 'fixed' && (
-                      <label>
-                        Сумма (коп.)
-                        <input
-                          type="number"
-                          min={0}
-                          value={String(current.config.amount_minor ?? '')}
-                          onChange={(e) => {
-                            const raw = e.target.value;
-                            const amount = raw === '' ? undefined : Number(raw);
-                            updateNode(selected, {
-                              config: {
-                                ...current.config,
-                                amount_minor:
-                                  amount === undefined || Number.isNaN(amount) ? undefined : amount,
-                              },
-                            });
-                          }}
-                          placeholder="например 50000"
-                        />
-                      </label>
-                    )}
-                  </>
                 )}
 
                 {(editorFocus === 'action' || current.kind === 'code') && current.kind === 'code' && (
@@ -1302,47 +1183,6 @@ export function ActionConstructorSection({
                           Activate в Подключениях
                         </button>
                       </p>
-                    )}
-                  </>
-                )}
-
-                {current.kind === 'payment' && (
-                  <>
-                    {vaultPayment.length ? (
-                      <label>
-                        Платёжное подключение
-                        <select
-                          value={String(current.config.vault_id || '')}
-                          onChange={(e) => {
-                            const vid = e.target.value;
-                            const row = vaultPayment.find((v) => String(v.id) === vid);
-                            const provider = row
-                              ? String(row.type)
-                              : String(current.config.provider || 'robokassa');
-                            updateNode(selected, {
-                              config: {
-                                ...current.config,
-                                vault_id: vid || null,
-                                provider:
-                                  provider === 'yookassa'
-                                    ? 'yookassa'
-                                    : provider === 'robokassa'
-                                      ? 'robokassa'
-                                      : current.config.provider,
-                              },
-                            });
-                          }}
-                        >
-                          <option value="">Выбрать подключение…</option>
-                          {vaultPayment.map((v) => (
-                            <option key={String(v.id)} value={String(v.id)}>
-                              {String(v.label)} · {String(v.type_label || v.type)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    ) : (
-                      <VaultEmptyCta onOpenConnections={onOpenConnections} />
                     )}
                   </>
                 )}
