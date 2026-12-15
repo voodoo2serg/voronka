@@ -53,6 +53,29 @@ const calls=[],failures=[];let server,browser;
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const url='http://127.0.0.1:'+server.address().port;
  if(process.argv.includes('--serve')){fs.writeFileSync(path.join(output,'fixture-server.json'),JSON.stringify({url,pid:process.pid}));console.log(JSON.stringify({url,pid:process.pid,isolated:true}));return;}
  const {chromium}=require(process.env.R2_PLAYWRIGHT_MODULE||'@playwright/test');browser=await chromium.launch({headless:true,...process.env.R2_CHROME_PATH?{executablePath:process.env.R2_CHROME_PATH}:{}});
+ for(const status of [401,503]){
+  const page=await browser.newPage();let failing=true;const redirects=[];
+  page.on('request',r=>{if(r.url().includes('/oidc/login'))redirects.push(r.url())});
+  await page.route('**/api/crm/inbox-board/meta',r=>failing?r.fulfill({status,contentType:'application/json',body:JSON.stringify({detail:status===401?'Откройте панель из Telegram':'Сервис временно недоступен'})}):r.continue());
+  await page.goto(url+'/#activity');
+  if(status===401){
+   const login=page.getByRole('link',{name:'Войти в рабочее место',exact:true});await login.waitFor();
+   assert.equal(await login.getAttribute('href'),'/api/crm/oidc/login?return_to=%2Fcrm%2F');
+   assert.equal(await page.getByText('Откройте панель из Telegram',{exact:true}).count(),0);
+  }else{await page.getByRole('button',{name:'Повторить загрузку',exact:true}).waitFor();}
+  assert.equal(redirects.length,0,'Secondary auth error must not trigger an automatic redirect');
+  failing=false;
+  if(status===503){await page.getByRole('button',{name:'Повторить загрузку',exact:true}).click();await page.locator('.activity-board').waitFor();}
+  await page.getByRole('link',{name:'Подключить Telegram',exact:true}).first().click();
+  await page.getByRole('heading',{name:'Приём пересылок из Telegram',exact:true}).waitFor();
+  await page.close();
+ }
+ {
+  const page=await browser.newPage();
+  await page.route('**/api/crm/telegram-capture/settings',r=>r.fulfill({status:401,contentType:'application/json',body:JSON.stringify({detail:'Откройте панель из Telegram'})}));
+  await page.goto(url+'/#connections');await page.getByRole('link',{name:'Войти в рабочее место',exact:true}).waitFor();
+  assert.equal(await page.getByText('Откройте панель из Telegram',{exact:true}).count(),0);await page.close();
+ }
  for(const status of [403,500,503]){
   const page=await browser.newPage();let failing=true;const redirects=[];
   page.on('request',request=>{if(request.url().includes('/oidc/login'))redirects.push(request.url())});

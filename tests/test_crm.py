@@ -567,6 +567,20 @@ def test_login_sets_httponly_session_cookie(crm):
     bare.close()
 
 
+def test_communication_cookie_session_does_not_require_telegram(crm):
+    r=crm.client.post('/api/crm/login',json={'login':'owner','password':'owner-password-123'})
+    assert r.status_code==200
+    with crm.client.__class__(crm.client.app) as bare:
+        for path in ['/api/crm/inbox-board/meta','/api/crm/telegram-capture/settings']:
+            denied=bare.get(path)
+            assert denied.status_code==401
+            assert denied.json()['detail']=='Войдите в рабочее место'
+        bare.cookies.set(auth.CRM_SESSION_COOKIE,r.cookies[auth.CRM_SESSION_COOKIE])
+        for path in ['/api/crm/me','/api/crm/inbox-board/meta','/api/crm/telegram-capture/settings']:
+            response=bare.get(path)
+            assert response.status_code==200,response.text
+
+
 def test_inbox_lists_dialog_identities(crm):
     a=contact(crm,name='С диалогом')
     contact(crm,name='Без диалога')

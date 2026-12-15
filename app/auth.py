@@ -57,7 +57,7 @@ def actor(
     # Prefer Authorization Bearer (Telegram Mini App + CRM clients); fall back to HttpOnly CRM cookie.
     token = read_session_token(authorization, crm_session)
     if not token:
-        raise HTTPException(401, "Откройте панель из Telegram")
+        raise HTTPException(401, "Войдите в рабочее место")
     value = cache.get(session_key(token))
     if not value:
         raise HTTPException(401, "Сессия истекла")
