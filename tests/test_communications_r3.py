@@ -36,6 +36,24 @@ def test_real_minutes_conditions_and_invalid_graph():
     with pytest.raises(ValueError):compile_actions([node('a','payment',body='Оплата')])
 
 
+def test_web_survey_is_an_executable_link_and_does_not_wait_for_telegram_answer():
+    graph=compile_actions([node('web','survey',survey_mode='web',url='https://solo-pr.ru/survey/'+'a'*32,body='Ваше мнение'),node('end','finish')])
+    assert graph['nodes']['web']['type']=='text'
+    assert graph['nodes']['web']['buttons']==[{'text':'Пройти опрос','url':'https://solo-pr.ru/survey/'+'a'*32}]
+    assert graph['nodes']['web']['next']=='end'
+    for url in ['', 'javascript:alert(1)','http://solo-pr.ru/survey/test']:
+        with pytest.raises(ValueError):compile_actions([node('web','survey',survey_mode='web',url=url)])
+    with pytest.raises(ValueError):compile_actions([node('web','survey',survey_mode='unknown')])
+    with pytest.raises(ValueError,match='Условие по ответу'):
+        compile_actions([node('web','survey',survey_mode='web',key='score',url='https://solo-pr.ru/survey/'+'a'*32),node('branch','condition',key='score',yes='finish',no='finish')])
+
+
+def test_payment_step_uses_configured_link_without_creating_a_charge():
+    graph=compile_actions([node('pay','payment',link_mode='catalog',url='https://solo-pr.ru/pay/test-link',body='Оплатите услугу')])
+    assert graph['nodes']['pay']['type']=='text'
+    assert graph['nodes']['pay']['buttons']==[{'text':'Оплатить','url':'https://solo-pr.ru/pay/test-link'}]
+
+
 def test_literal_personalization_and_header_values():
     assert render('Здравствуйте, {name}!',name='')=='Здравствуйте, коллега!'
     assert render('{name} / {full_name}',name='Анна Исаева')=='Анна / Анна Исаева'

@@ -128,6 +128,7 @@ const calls=[],failures=[];let server,browser;
  desktop.once('dialog',d=>d.dismiss());await form.getByRole('button',{name:'Закрыть форму',exact:true}).click();assert.ok(await form.isVisible());
  desktop.once('dialog',d=>d.accept());await form.getByRole('button',{name:'Закрыть форму',exact:true}).click();await form.waitFor({state:'hidden'});
  await desktop.screenshot({path:path.join(output,'people-1440-final.png'),fullPage:true});await desktop.close();
+  await require('./chain-tools.browser.cjs')();
   assert.deepEqual(failures,[]);fs.writeFileSync(path.join(output,'browser-result.json'),JSON.stringify({passed:true,widths:[360,390,430,1440],failures}));console.log('Workspace browser checks passed');
  }finally{if(!process.argv.includes('--serve')){await browser?.close();if(server)await new Promise(r=>server.close(r));const resolved=fs.realpathSync(tmp);assert.ok(resolved.startsWith(root+path.sep)&&path.basename(resolved).startsWith('.workspace-browser-'));fs.rmSync(resolved,{recursive:true,force:true});}}
 })().catch(e=>{console.error(e);console.error(JSON.stringify({uiFailures:failures,lastCalls:calls.slice(-12)}));process.exitCode=1;});

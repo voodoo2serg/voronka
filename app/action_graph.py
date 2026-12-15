@@ -10,6 +10,9 @@ def compile_actions(nodes):
     ids={n['id'] for n in nodes}
     if len(ids)!=len(nodes) or any(n['id']=='finish' and n['kind']!='finish' for n in nodes):
         raise ValueError('Номера шагов должны быть уникальны; finish используется для завершения')
+    web_keys={(n.get('config') or {}).get('key') or 'q_'+n['id'] for n in nodes if n['kind']=='survey' and (n.get('config') or {}).get('survey_mode')=='web'}
+    if any(n['kind']=='condition' and (n.get('config') or {}).get('key') in web_keys for n in nodes):
+        raise ValueError('Условие по ответу доступно для вопроса в Telegram; веб-форма сохраняет ответы отдельно')
     graph={};entry={}
     for node in nodes:
         config=node.get('config') or {};raw=config.get('wait_minutes',0)
@@ -34,7 +37,12 @@ def compile_actions(nodes):
             except (TypeError,ValueError,OverflowError):raise ValueError('Пауза задаётся числом') from None
             value={'type':'wait','seconds':seconds,'next':nxt,'cancel_on_reply':cfg.get('cancel_on_reply',False)}
             if cfg.get('on_reply'):value['on_reply']=target(cfg['on_reply'])
+        elif kind=='survey' and cfg.get('survey_mode')=='web':
+            link=cfg.get('url')
+            if not secure_url(link):raise ValueError('Шаг «'+title+'»: выберите HTTPS-ссылку на форму опроса')
+            value={'type':'text','text':str(cfg.get('body') or title),'buttons':[{'text':'Пройти опрос','url':link}],'next':nxt,'subject':title}
         elif kind=='survey':
+            if cfg.get('survey_mode','inline')!='inline':raise ValueError('Выберите формат опроса: Telegram или форма сайта')
             key=cfg.get('key') or 'q_'+node['id'];question=str(cfg.get('question') or cfg.get('body') or title);options=cfg.get('options') if isinstance(cfg.get('options'),list) else ['Да','Нет']
             # A visual survey step is one question. Store its actual answer under
             # the selected key, so a following condition compares the answer,
